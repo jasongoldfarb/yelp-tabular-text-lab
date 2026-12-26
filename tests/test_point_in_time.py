@@ -13,6 +13,7 @@ from yelp_lab.point_in_time import (
     MODEL_TABULAR_FEATURES,
     build_point_in_time_features,
     build_prior_text_windows,
+    iter_prior_text_documents,
 )
 
 
@@ -81,6 +82,7 @@ def test_point_in_time_future_perturbation_invariance(
             "business_id": ["syn_biz_phl_001"],
             "text": ["INJECTED FUTURE TIP"],
             "tip_ts": [anchor_ts],
+            "tip_id": ["syn_tip_future_injected"],
         },
         schema=tables["tips"].schema,
     )
@@ -118,10 +120,22 @@ def test_point_in_time_future_perturbation_invariance(
         base_mod.filter(pl.col("review_id").is_in(orig_ids)).select(feature_cols),
         pert_mod.filter(pl.col("review_id").is_in(orig_ids)).select(feature_cols),
     )
-    _assert_frames_equal_bitwise(
-        base_txt.filter(pl.col("review_id").is_in(orig_ids)),
-        pert_txt.filter(pl.col("review_id").is_in(orig_ids)),
+    base_txt_slice = base_txt.filter(pl.col("review_id").is_in(orig_ids))
+    pert_txt_slice = pert_txt.filter(pl.col("review_id").is_in(orig_ids))
+    _assert_frames_equal_bitwise(base_txt_slice, pert_txt_slice)
+
+    # Streamed text documents must also be bitwise-identical
+    base_docs = list(
+        iter_prior_text_documents(
+            prior_windows=base_txt_slice, reviews=tables["reviews"], tips=tables["tips"]
+        )
     )
+    pert_docs = list(
+        iter_prior_text_documents(
+            prior_windows=pert_txt_slice, reviews=mutated_reviews, tips=mutated_tips
+        )
+    )
+    assert base_docs == pert_docs
 
 
 def test_exact_timestamp_tie_strict_inequality(synthetic_raw_dir: Path) -> None:
@@ -288,10 +302,17 @@ def test_two_sided_cold_start_and_prior_text_truncation(synthetic_raw_dir: Path)
     assert r33["biz_history_bucket"] == "cold_0"
     assert r33["is_cold_start_user"] is False
 
-    t33 = txt_capped.filter(pl.col("review_id") == "syn_rev_033").to_dicts()[0]
+    t33_frame = txt_capped.filter(pl.col("review_id") == "syn_rev_033")
+    t33 = t33_frame.to_dicts()[0]
     assert t33["prior_review_ids"] == []
-    assert t33["prior_review_text"] == ""
-    assert t33["prior_tip_text"] == ""
+    assert t33["prior_tip_ids"] == []
+    assert t33["has_prior_text"] is False
+    assert t33["prior_text_total_chars"] == 0
+    assert list(
+        iter_prior_text_documents(
+            prior_windows=t33_frame, reviews=tables["reviews"], tips=tables["tips"]
+        )
+    ) == [""]
 
     # Cold-start user (syn_usr_007 on first review syn_rev_030, then repeat on syn_rev_034)
     r30 = mod.filter(pl.col("review_id") == "syn_rev_030").to_dicts()[0]
@@ -302,8 +323,16 @@ def test_two_sided_cold_start_and_prior_text_truncation(synthetic_raw_dir: Path)
     assert r34["user_prior_review_count"] == 1
 
     # Window truncation: syn_rev_035 on syn_biz_phl_001 has > 2 prior reviews & 2 prior tips
-    t35 = txt_capped.filter(pl.col("review_id") == "syn_rev_035").to_dicts()[0]
+    t35_frame = txt_capped.filter(pl.col("review_id") == "syn_rev_035")
+    t35 = t35_frame.to_dicts()[0]
+    assert t35["has_prior_text"] is True
     assert t35["prior_review_text_count"] == 2
     assert t35["prior_review_ids"] == ["syn_rev_028", "syn_rev_029"]
     assert t35["prior_tip_text_count"] == 1
-    assert "sourdough" in t35["prior_tip_text"]
+    assert t35["prior_text_total_chars"] > 0
+    doc35 = next(
+        iter_prior_text_documents(
+            prior_windows=t35_frame, reviews=tables["reviews"], tips=tables["tips"]
+        )
+    )
+    assert "sourdough" in doc35

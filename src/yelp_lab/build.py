@@ -467,9 +467,21 @@ def extract_metro_tables(raw_dir: Path, metro: MetroSpec) -> dict[str, pl.DataFr
         .join(biz_ids_lf, on="business_id", how="semi")
         .with_columns(
             pl.col("date").str.to_datetime("%Y-%m-%d %H:%M:%S").alias("tip_ts"),
+            pl.concat_str(
+                [
+                    pl.col("business_id"),
+                    pl.col("user_id"),
+                    pl.col("date"),
+                    pl.col("text").fill_null(""),
+                ],
+                separator="\x1f",
+            )
+            .hash(seed=42)
+            .cast(pl.String)
+            .alias("tip_id"),
         )
         .drop("date")
-        .sort(["business_id", "tip_ts", "user_id"])
+        .sort(["business_id", "tip_ts", "tip_id"])
         .collect()
     )
 
@@ -478,14 +490,12 @@ def extract_metro_tables(raw_dir: Path, metro: MetroSpec) -> dict[str, pl.DataFr
         .join(biz_ids_lf, on="business_id", how="semi")
         .with_columns(pl.col("date").str.split(","))
         .explode("date")
+        .with_columns(pl.col("date").str.strip_chars().alias("_date_clean"))
+        .filter(pl.col("_date_clean") != "")
         .with_columns(
-            pl.col("date")
-            .str.strip_chars()
-            .str.to_datetime("%Y-%m-%d %H:%M:%S")
-            .alias("checkin_ts")
+            pl.col("_date_clean").str.to_datetime("%Y-%m-%d %H:%M:%S").alias("checkin_ts")
         )
-        .drop("date")
-        .drop_nulls("checkin_ts")
+        .select(["business_id", "checkin_ts"])
         .sort(["business_id", "checkin_ts"])
         .collect()
     )

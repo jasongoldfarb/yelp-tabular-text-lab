@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections import deque
+from collections.abc import Iterator
 from datetime import timedelta
 from typing import Any
 
@@ -422,6 +423,31 @@ def build_point_in_time_features(
     return out.select(ordered_cols).sort(["review_ts", "review_id"])
 
 
+TEXT_METADATA_FEATURES: tuple[str, ...] = (
+    "has_prior_text",
+    "prior_review_text_count",
+    "prior_tip_text_count",
+    "prior_text_total_chars",
+    "prior_text_total_words",
+    "prior_text_mean_chars",
+    "prior_text_mean_words",
+    "prior_text_caps_ratio",
+    "prior_text_excl_ratio",
+)
+
+
+def _compute_text_scalar_stats(text: str) -> tuple[int, int, int, int, int]:
+    """Return ``(n_chars, n_words, n_upper, n_alpha, n_excl)`` for one document."""
+    n_chars = len(text)
+    if n_chars == 0:
+        return (0, 0, 0, 0, 0)
+    n_words = len(text.split())
+    n_upper = sum(1 for ch in text if ch.isupper())
+    n_alpha = sum(1 for ch in text if ch.isalpha())
+    n_excl = text.count("!")
+    return (n_chars, n_words, n_upper, n_alpha, n_excl)
+
+
 def build_prior_text_windows(
     *,
     reviews: pl.DataFrame,
@@ -429,21 +455,28 @@ def build_prior_text_windows(
     max_prior_reviews: int = DEFAULT_MAX_PRIOR_REVIEWS,
     max_prior_tips: int = DEFAULT_MAX_PRIOR_TIPS,
 ) -> pl.DataFrame:
-    """Collect strictly prior (``ts < t_anchor``) business reviews and tips per anchor review.
+    """Collect strictly prior (``ts < t_anchor``) business text ID pointers & metadata stats.
 
-    Reviews sharing an exact timestamp are processed as a batch before any of them
-    are appended to the sliding prior-text buffer, preserving strict ``prior_ts < t_anchor``.
+    Stores compact ID pointers (``prior_review_ids``, ``prior_tip_ids``) plus zero-NLP
+    Tier-1 text metadata stats rather than duplicating full review text per row. Reviews
+    sharing an exact timestamp are processed as a batch before any are appended to the
+    sliding buffer, preserving strict ``prior_ts < t_anchor``.
     """
     schema: dict[str, pl.DataType] = {
         "review_id": pl.String,
         "business_id": pl.String,
         "review_ts": pl.Datetime("us"),
         "prior_review_ids": pl.List(pl.String),
+        "prior_tip_ids": pl.List(pl.String),
+        "has_prior_text": pl.Boolean,
         "prior_review_text_count": pl.Int32,
-        "prior_review_text": pl.String,
         "prior_tip_text_count": pl.Int32,
-        "prior_tip_text": pl.String,
-        "prior_combined_text": pl.String,
+        "prior_text_total_chars": pl.Int32,
+        "prior_text_total_words": pl.Int32,
+        "prior_text_mean_chars": pl.Float32,
+        "prior_text_mean_words": pl.Float32,
+        "prior_text_caps_ratio": pl.Float32,
+        "prior_text_excl_ratio": pl.Float32,
     }
     if reviews.is_empty():
         return pl.DataFrame(schema=schema)
@@ -452,23 +485,45 @@ def build_prior_text_windows(
         ["business_id", "review_ts", "review_id"]
     )
 
-    tips_by_biz: dict[str, list[tuple[object, str]]] = {}
+    tips_by_biz: dict[str, list[tuple[object, str, tuple[int, int, int, int, int]]]] = {}
     if not tips.is_empty():
-        sorted_tips = tips.select(["business_id", "tip_ts", "text"]).sort(
-            ["business_id", "tip_ts", "text"]
+        tips_with_id = (
+            tips
+            if "tip_id" in tips.columns
+            else tips.with_columns(
+                pl.concat_str(
+                    [
+                        pl.col("business_id"),
+                        pl.col("user_id"),
+                        pl.col("tip_ts").dt.to_string("%Y-%m-%d %H:%M:%S"),
+                        pl.col("text").fill_null(""),
+                    ],
+                    separator="\x1f",
+                )
+                .hash(seed=42)
+                .cast(pl.String)
+                .alias("tip_id")
+            )
         )
-        for biz_id, tip_ts, text in sorted_tips.iter_rows():
+        sorted_tips = tips_with_id.select(["business_id", "tip_ts", "tip_id", "text"]).sort(
+            ["business_id", "tip_ts", "tip_id"]
+        )
+        for biz_id, tip_ts, tip_id, text in sorted_tips.iter_rows():
             cleaned = (text or "").strip()
             if cleaned:
-                tips_by_biz.setdefault(biz_id, []).append((tip_ts, cleaned))
+                tips_by_biz.setdefault(biz_id, []).append(
+                    (tip_ts, tip_id, _compute_text_scalar_stats(cleaned))
+                )
 
     out_rows: list[tuple[Any, ...]] = []
     review_iter = sorted_reviews.iter_rows()
 
     current_biz: str | None = None
-    prior_rev_buf: deque[tuple[str, str]] = deque(maxlen=max_prior_reviews)
-    prior_tip_buf: deque[str] = deque(maxlen=max_prior_tips)
-    biz_tips: list[tuple[object, str]] = []
+    prior_rev_buf: deque[tuple[str, tuple[int, int, int, int, int]]] = deque(
+        maxlen=max_prior_reviews
+    )
+    prior_tip_buf: deque[tuple[str, tuple[int, int, int, int, int]]] = deque(maxlen=max_prior_tips)
+    biz_tips: list[tuple[object, str, tuple[int, int, int, int, int]]] = []
     tip_idx = 0
 
     pending_ts: object = None
@@ -480,19 +535,40 @@ def build_prior_text_windows(
             return
         anchor_ts = pending_ts
         while tip_idx < len(biz_tips) and biz_tips[tip_idx][0] < anchor_ts:
-            prior_tip_buf.append(biz_tips[tip_idx][1])
+            _, t_id, t_stats = biz_tips[tip_idx]
+            prior_tip_buf.append((t_id, t_stats))
             tip_idx += 1
 
-        prior_ids = [rid for rid, _ in prior_rev_buf]
-        rev_texts = [txt for _, txt in prior_rev_buf if txt]
-        tip_texts = list(prior_tip_buf)
+        prior_rev_ids = [rid for rid, _ in prior_rev_buf]
+        prior_tip_ids = [tid for tid, _ in prior_tip_buf]
 
-        rev_joined = "\n".join(rev_texts)
-        tip_joined = "\n".join(tip_texts)
-        if rev_joined and tip_joined:
-            combined = f"{rev_joined}\n{tip_joined}"
-        else:
-            combined = rev_joined or tip_joined
+        n_rev_docs = sum(1 for _, st in prior_rev_buf if st[0] > 0)
+        n_tip_docs = len(prior_tip_buf)
+        total_docs = n_rev_docs + n_tip_docs
+
+        total_chars = 0
+        total_words = 0
+        total_upper = 0
+        total_alpha = 0
+        total_excl = 0
+        for _, (nc, nw, nu, na, ne) in prior_rev_buf:
+            total_chars += nc
+            total_words += nw
+            total_upper += nu
+            total_alpha += na
+            total_excl += ne
+        for _, (nc, nw, nu, na, ne) in prior_tip_buf:
+            total_chars += nc
+            total_words += nw
+            total_upper += nu
+            total_alpha += na
+            total_excl += ne
+
+        has_prior_text = total_docs > 0
+        mean_chars = (total_chars / total_docs) if total_docs > 0 else None
+        mean_words = (total_words / total_docs) if total_docs > 0 else None
+        caps_ratio = (total_upper / total_alpha) if total_alpha > 0 else None
+        excl_ratio = (total_excl / total_chars) if total_chars > 0 else None
 
         for rid, bid, ts, _ in pending_batch:
             out_rows.append(
@@ -500,17 +576,23 @@ def build_prior_text_windows(
                     rid,
                     bid,
                     ts,
-                    prior_ids,
-                    len(rev_texts),
-                    rev_joined,
-                    len(tip_texts),
-                    tip_joined,
-                    combined,
+                    prior_rev_ids,
+                    prior_tip_ids,
+                    has_prior_text,
+                    n_rev_docs,
+                    n_tip_docs,
+                    total_chars,
+                    total_words,
+                    mean_chars,
+                    mean_words,
+                    caps_ratio,
+                    excl_ratio,
                 )
             )
 
         for rid, _, _, txt in pending_batch:
-            prior_rev_buf.append((rid, (txt or "").strip()))
+            cleaned = (txt or "").strip()
+            prior_rev_buf.append((rid, _compute_text_scalar_stats(cleaned)))
 
     for rid, bid, ts, txt in review_iter:
         if bid != current_biz:
@@ -533,3 +615,33 @@ def build_prior_text_windows(
     _flush_batch()
 
     return pl.DataFrame(out_rows, schema=schema, orient="row").sort(["review_ts", "review_id"])
+
+
+def iter_prior_text_documents(
+    *,
+    prior_windows: pl.DataFrame,
+    reviews: pl.DataFrame,
+    tips: pl.DataFrame | None = None,
+    include_tips: bool = True,
+) -> Iterator[str]:
+    """Stream concatenated strictly-prior text documents on demand without RAM duplication."""
+    rev_lookup: dict[str, str] = {
+        rid: (txt or "").strip()
+        for rid, txt in reviews.select(["review_id", "text"]).iter_rows()
+        if txt and txt.strip()
+    }
+    tip_lookup: dict[str, str] = {}
+    if include_tips and tips is not None and not tips.is_empty():
+        tip_lookup = {
+            tid: (txt or "").strip()
+            for tid, txt in tips.select(["tip_id", "text"]).iter_rows()
+            if txt and txt.strip()
+        }
+
+    for prior_rev_ids, prior_tip_ids in prior_windows.select(
+        ["prior_review_ids", "prior_tip_ids"]
+    ).iter_rows():
+        parts = [rev_lookup[rid] for rid in prior_rev_ids if rid in rev_lookup]
+        if include_tips and prior_tip_ids:
+            parts.extend(tip_lookup[tid] for tid in prior_tip_ids if tid in tip_lookup)
+        yield "\n".join(parts)
