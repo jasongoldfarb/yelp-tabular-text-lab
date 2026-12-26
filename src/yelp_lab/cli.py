@@ -7,7 +7,9 @@ from collections.abc import Sequence
 from pathlib import Path
 
 from yelp_lab import __version__
+from yelp_lab.build import build_metro_datasets
 from yelp_lab.constants import DEFAULT_HOLDOUT_METRO, DEFAULT_PRIMARY_METRO
+from yelp_lab.point_in_time import DEFAULT_MAX_PRIOR_REVIEWS, DEFAULT_MAX_PRIOR_TIPS
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -50,6 +52,18 @@ def build_parser() -> argparse.ArgumentParser:
         default=DEFAULT_HOLDOUT_METRO,
         help=f"Out-of-geography transfer metro (default: {DEFAULT_HOLDOUT_METRO}).",
     )
+    build_cmd.add_argument(
+        "--max-prior-reviews",
+        type=int,
+        default=DEFAULT_MAX_PRIOR_REVIEWS,
+        help=f"Max prior business reviews kept per anchor (default: {DEFAULT_MAX_PRIOR_REVIEWS}).",
+    )
+    build_cmd.add_argument(
+        "--max-prior-tips",
+        type=int,
+        default=DEFAULT_MAX_PRIOR_TIPS,
+        help=f"Max prior business tips kept per anchor (default: {DEFAULT_MAX_PRIOR_TIPS}).",
+    )
 
     bench_cmd = subparsers.add_parser(
         "benchmark",
@@ -82,8 +96,32 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser = build_parser()
     args = parser.parse_args(argv)
 
+    if args.command == "build":
+        manifest = build_metro_datasets(
+            raw_dir=args.raw_dir,
+            out_dir=args.out_dir,
+            primary_metro=args.metro,
+            holdout_metro=args.holdout_metro,
+            max_prior_reviews=args.max_prior_reviews,
+            max_prior_tips=args.max_prior_tips,
+        )
+        for role in ("primary", "holdout"):
+            info = manifest["metros"][role]
+            counts = info["counts"]
+            print(
+                f"[{role}] {info['city']}: "
+                f"{counts['businesses']} businesses, "
+                f"{counts['reviews']} reviews, "
+                f"{counts['users']} users, "
+                f"{counts['tips']} tips, "
+                f"{counts['checkin_events']} checkins | "
+                f"splits={info['split_counts']}"
+            )
+        print(f"Manifest written to {args.out_dir / 'manifest.json'}")
+        return 0
+
     raise NotImplementedError(
-        f"Subcommand '{args.command}' is scaffolded and will be implemented in Parts 1-3."
+        f"Subcommand '{args.command}' is scaffolded and will be implemented in Parts 2-3."
     )
 
 
