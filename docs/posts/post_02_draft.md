@@ -1,8 +1,8 @@
-Everyone asks whether adding NLP or embeddings beats a strong tabular LightGBM model.
+Most data scientists feel the pull to throw more data at a model, especially unstructured text. More data is not always better.
 
 In Part 2 of my Yelp negative-review lab (trained on Philadelphia 2015-2017, tested on 101K reviews from 2019), I ran a controlled ladder of 4 ways to bring strictly prior customer reviews into LightGBM: simple text stats, compressed TF-IDF + SVD, out-of-fold TF-IDF, and local MiniLM embeddings.
 
-The honest answer to "text or no text": it depends on how strong your tabular baseline already is, how carefully you fuse the text, and whether the lift earns the compute.
+So, to text or not to text? The honest answer: it depends on how strong your tabular baseline already is, how carefully you fuse the text, and whether the lift earns the compute.
 
 Three takeaways (stress-tested with 5,000 business-clustered bootstrap draws so high-volume shops cannot inflate significance):
 
