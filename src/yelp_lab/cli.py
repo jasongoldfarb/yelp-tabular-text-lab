@@ -12,7 +12,7 @@ from yelp_lab.build import build_metro_datasets
 from yelp_lab.carousels import build_part1_carousel
 from yelp_lab.constants import DEFAULT_HOLDOUT_METRO, DEFAULT_PRIMARY_METRO
 from yelp_lab.eda import run_part1_eda
-from yelp_lab.evaluation import evaluate_part2
+from yelp_lab.evaluation import evaluate_part2, evaluate_part3
 from yelp_lab.point_in_time import DEFAULT_MAX_PRIOR_REVIEWS, DEFAULT_MAX_PRIOR_TIPS
 
 
@@ -94,8 +94,9 @@ def build_parser() -> argparse.ArgumentParser:
         "evaluate",
         help="Run aggregate metrics, paired bootstraps, calibration, and error slices.",
     )
+    eval_cmd.add_argument("--part", type=int, choices=[2, 3], default=2)
     eval_cmd.add_argument("--pred-dir", type=Path, default=Path("data/local/predictions"))
-    eval_cmd.add_argument("--out-dir", type=Path, default=Path("results/part2"))
+    eval_cmd.add_argument("--out-dir", type=Path, default=None)
     eval_cmd.add_argument("--eval-only", action="store_true")
     eval_cmd.add_argument("--n-bootstraps", type=int, default=5000)
 
@@ -172,12 +173,20 @@ def main(argv: Sequence[str] | None = None) -> int:
         return 0
 
     if args.command == "evaluate":
-        written = evaluate_part2(
-            pred_dir=args.pred_dir,
-            out_dir=args.out_dir,
-            n_bootstraps=args.n_bootstraps,
-        )
-        print(f"Wrote {len(written)} aggregate CSVs to {args.out_dir}:")
+        out_dir = args.out_dir if args.out_dir is not None else Path(f"results/part{args.part}")
+        if args.part == 2:
+            written = evaluate_part2(
+                pred_dir=args.pred_dir,
+                out_dir=out_dir,
+                n_bootstraps=args.n_bootstraps,
+            )
+        else:
+            written = evaluate_part3(
+                pred_dir=args.pred_dir,
+                out_dir=out_dir,
+                n_bootstraps=args.n_bootstraps,
+            )
+        print(f"Wrote {len(written)} aggregate CSVs to {out_dir}:")
         for name in sorted(written):
             print(f"  - {name}")
         return 0
@@ -197,6 +206,16 @@ def main(argv: Sequence[str] | None = None) -> int:
             pdf_path = build_part2_carousel(
                 results_dir=args.results_dir,
                 out_pdf=args.out_dir / "part2_text_ladder_carousel.pdf",
+                preview_dir=args.preview_dir,
+            )
+            print(f"Carousel written to {pdf_path}")
+            return 0
+        if args.part == 3:
+            from yelp_lab.carousels import build_part3_carousel
+
+            pdf_path = build_part3_carousel(
+                results_dir=args.results_dir,
+                out_pdf=args.out_dir / "part3_generalization_carousel.pdf",
                 preview_dir=args.preview_dir,
             )
             print(f"Carousel written to {pdf_path}")

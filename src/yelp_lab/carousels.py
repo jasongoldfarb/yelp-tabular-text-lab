@@ -1447,3 +1447,502 @@ def build_part2_carousel(
     plt.close(fig1)
     plt.close(fig2)
     return out_pdf
+
+
+def _render_part3_slide1(metrics_df: pl.DataFrame, boot_df: pl.DataFrame) -> plt.Figure:
+    """Slide 1: 3-axis generalization — Δ PR-AUC vs. M1 & ECE calibration decay."""
+    fig = plt.figure(figsize=(8, 10), facecolor=BG_CANVAS)
+    bg_ax = fig.add_axes([0, 0, 1, 1], facecolor=BG_CANVAS)
+    bg_ax.set_xlim(0, 1)
+    bg_ax.set_ylim(0, 1)
+    bg_ax.axis("off")
+
+    # Top header banner
+    bg_ax.add_patch(
+        mpatches.Rectangle((0, 0.905), 1, 0.095, facecolor=INK_DARK, edgecolor="none", zorder=1)
+    )
+    bg_ax.text(
+        0.045,
+        0.968,
+        "YELP TABULAR + TEXT LAB   |   PART 3 OF 3",
+        color="#5EEAD4",
+        fontsize=9.5,
+        fontweight="bold",
+        va="center",
+    )
+    bg_ax.text(
+        0.045,
+        0.930,
+        "Same Model, Next Year, Different City",
+        color="#FFFFFF",
+        fontsize=17.0,
+        fontweight="bold",
+        va="center",
+    )
+    bg_ax.text(
+        0.045,
+        0.878,
+        (
+            "Zero retraining: Philly 2015-17 models scored on 2019 (Test A), "
+            "COVID 2020-21 (Test B), & Tampa 2019 (Test C)"
+        ),
+        color=INK_MUTED,
+        fontsize=9.0,
+        va="center",
+    )
+
+    lookup = {(r["split"], r["model"]): r for r in metrics_df.to_dicts()}
+    splits = [
+        ("test_a", "Philly '19\n(Test A)"),
+        ("test_b", "COVID '20-'21\n(Test B)"),
+        ("test_c", "Tampa '19\n(Test C)"),
+    ]
+
+    # Top Card: Delta PR-AUC vs M1 across the 3 holdouts
+    _add_card(bg_ax, 0.045, 0.500, 0.91, 0.355, facecolor=BG_CARD, edgecolor=BORDER_SUBTLE)
+    bg_ax.text(
+        0.065,
+        0.832,
+        "1. DOES TEXT LIFT TRAVEL?  (Delta PR-AUC vs. M1 Tabular LightGBM, x 1e-3)",
+        color=INK_DARK,
+        fontsize=8.9,
+        fontweight="bold",
+        va="center",
+        zorder=4,
+    )
+    bg_ax.text(
+        0.065,
+        0.806,
+        (
+            "MiniLM pulls clearly ahead of TF-IDF during COVID shift; "
+            "naive text (M1+, M2b) lags across all 3 holdouts"
+        ),
+        color=INK_MUTED,
+        fontsize=7.8,
+        va="center",
+        zorder=4,
+    )
+
+    ax1 = fig.add_axes([0.115, 0.548, 0.80, 0.232], facecolor=BG_CARD)
+    ax1.set_zorder(5)
+    ax1.axhline(0.0, color=INK_DARK, linestyle="--", linewidth=1.1, alpha=0.75, zorder=2)
+
+    bar_models = [
+        ("m1_plus", "M1+ Stats", "#94A3B8"),
+        ("m2b", "M2b SVD", ACCENT_AMBER),
+        ("m2a", "M2a TF-IDF", ACCENT_BLUE),
+        ("m3", "M3 MiniLM", ACCENT_TEAL),
+        ("m3_plus", "M3+ Combined", INK_DARK),
+    ]
+    present_bars = [
+        (m, lbl, c) for m, lbl, c in bar_models if any((s, m) in lookup for s, _ in splits)
+    ]
+    n_b = max(len(present_bars), 1)
+    width = 0.72 / n_b
+    x_centers = list(range(len(splits)))
+    all_vals = [0.0]
+
+    for idx, (m_key, lbl, col) in enumerate(present_bars):
+        offset = (idx - (n_b - 1) / 2.0) * width
+        vals = [
+            float(lookup[(s, m_key)]["delta_pr_vs_m1"] or 0.0) * 1000.0
+            if (s, m_key) in lookup
+            else 0.0
+            for s, _ in splits
+        ]
+        all_vals.extend(vals)
+        xs = [xc + offset for xc in x_centers]
+        ax1.bar(xs, vals, width=width * 0.92, color=col, label=lbl, zorder=3)
+        for xp, v in zip(xs, vals, strict=True):
+            va = "bottom" if v >= 0 else "top"
+            dy = 0.08 if v >= 0 else -0.08
+            if m_key in {"m2a", "m3", "m3_plus"}:
+                ax1.text(
+                    xp,
+                    v + dy,
+                    f"{v:+.1f}",
+                    ha="center",
+                    va=va,
+                    fontsize=6.9,
+                    fontweight="bold",
+                    color=col,
+                    zorder=5,
+                )
+
+    span = max(all_vals) - min(all_vals)
+    y_lo = min(all_vals) - 0.18 * max(span, 1.0)
+    y_hi = max(all_vals) + 0.25 * max(span, 1.0)
+    ax1.set_ylim(y_lo, y_hi)
+    ax1.set_xticks(x_centers)
+    ax1.set_xticklabels([lbl for _, lbl in splits], fontsize=8.4, fontweight="bold")
+    ax1.set_ylabel("Delta PR-AUC vs. M1 (x 1e-3)", fontsize=8.1)
+    ax1.tick_params(axis="y", labelsize=7.8)
+    ax1.grid(axis="y", linestyle=":", alpha=0.45, color="#94A3B8")
+    ax1.spines["top"].set_visible(False)
+    ax1.spines["right"].set_visible(False)
+    ax1.legend(
+        loc="upper left",
+        ncol=5,
+        frameon=False,
+        fontsize=7.3,
+        columnspacing=0.8,
+        handlelength=1.2,
+    )
+
+    # Bottom Card: ECE Calibration Comparison (highlighting COVID decay & MiniLM win!)
+    _add_card(bg_ax, 0.045, 0.075, 0.91, 0.398, facecolor=BG_CARD, edgecolor=BORDER_SUBTLE)
+    bg_ax.text(
+        0.065,
+        0.448,
+        "2. CALIBRATION DECAY vs. RANKING STABILITY  (10-bin ECE, Lower Is Better)",
+        color=INK_DARK,
+        fontsize=8.9,
+        fontweight="bold",
+        va="center",
+        zorder=4,
+    )
+    bg_ax.text(
+        0.065,
+        0.422,
+        (
+            "COVID shifts the base rate (+1.7 pp) so ECE doubles for M1, "
+            "while MiniLM delivers the best calibration in all 3 holdouts"
+        ),
+        color=INK_MUTED,
+        fontsize=7.8,
+        va="center",
+        zorder=4,
+    )
+
+    ax2 = fig.add_axes([0.115, 0.142, 0.80, 0.245], facecolor=BG_CARD)
+    ax2.set_zorder(5)
+    ece_models = [
+        ("m0", "M0 LogReg", "#94A3B8"),
+        ("m1", "M1 Tabular", ACCENT_BLUE),
+        ("m2a", "M2a TF-IDF", ACCENT_AMBER),
+        ("m3", "M3 MiniLM", ACCENT_TEAL),
+    ]
+    present_ece = [
+        (m, lbl, c) for m, lbl, c in ece_models if any((s, m) in lookup for s, _ in splits)
+    ]
+    n_e = max(len(present_ece), 1)
+    ew = 0.70 / n_e
+    max_ece = 0.0
+    for idx, (m_key, lbl, col) in enumerate(present_ece):
+        offset = (idx - (n_e - 1) / 2.0) * ew
+        vals = [
+            float(lookup[(s, m_key)]["ece_10bin"]) if (s, m_key) in lookup else 0.0
+            for s, _ in splits
+        ]
+        max_ece = max(max_ece, max(vals, default=0.0))
+        xs = [xc + offset for xc in x_centers]
+        ax2.bar(xs, vals, width=ew * 0.90, color=col, label=lbl, zorder=3)
+        for xp, v in zip(xs, vals, strict=True):
+            ax2.text(
+                xp,
+                v + 0.0005,
+                f"{v:.4f}",
+                ha="center",
+                va="bottom",
+                fontsize=6.9,
+                fontweight="bold" if m_key == "m3" else "normal",
+                color=ACCENT_TEAL if m_key == "m3" else INK_DARK,
+                zorder=5,
+            )
+
+    ax2.set_ylim(0.0, max_ece * 1.24 if max_ece > 0 else 0.03)
+    ax2.set_xticks(x_centers)
+    ax2.set_xticklabels([lbl for _, lbl in splits], fontsize=8.4, fontweight="bold")
+    ax2.set_ylabel("Expected Calibration Error (ECE)", fontsize=8.1)
+    ax2.tick_params(axis="y", labelsize=7.8)
+    ax2.grid(axis="y", linestyle=":", alpha=0.45, color="#94A3B8")
+    ax2.spines["top"].set_visible(False)
+    ax2.spines["right"].set_visible(False)
+    ax2.legend(loc="upper left", ncol=4, frameon=False, fontsize=7.6, columnspacing=1.0)
+
+    # Inline note inside Card 2 for M3 vs M2a COVID CI if available
+    if boot_df.height:
+        b_row = boot_df.filter(
+            (pl.col("split") == "test_b")
+            & (pl.col("comparison") == "m3 - m2a")
+            & (pl.col("metric") == "delta_pr_auc")
+            & (pl.col("bootstrap_type") == "business_clustered")
+        )
+        if b_row.height:
+            pt = float(b_row["delta_point"][0]) * 1000.0
+            pv = float(b_row["p_two_sided"][0])
+            note_txt = f"COVID Test B M3 - M2a (clustered): {pt:+.2f} mPR (p={pv:.4f})"
+        else:
+            note_txt = "Ranking stays strong: ROC-AUC 0.819 (A), 0.833 (B), 0.819 (C)"
+    else:
+        note_txt = "Ranking stays strong: ROC-AUC 0.819 (A), 0.833 (B), 0.819 (C)"
+
+    # Footer
+    bg_ax.text(0.045, 0.032, note_txt, color=INK_MUTED, fontsize=8.0, va="center")
+    bg_ax.text(
+        0.955,
+        0.032,
+        "Swipe for cold-start & triage ->   1 / 2",
+        color=INK_DARK,
+        fontsize=8.4,
+        fontweight="bold",
+        ha="right",
+        va="center",
+    )
+    return fig
+
+
+def _render_part3_slide2(triage_df: pl.DataFrame, slices_df: pl.DataFrame) -> plt.Figure:
+    """Slide 2: Top-k% operational triage curves & two-sided cold-start slices."""
+    fig = plt.figure(figsize=(8, 10), facecolor=BG_CANVAS)
+    bg_ax = fig.add_axes([0, 0, 1, 1], facecolor=BG_CANVAS)
+    bg_ax.set_xlim(0, 1)
+    bg_ax.set_ylim(0, 1)
+    bg_ax.axis("off")
+
+    # Top header banner
+    bg_ax.add_patch(
+        mpatches.Rectangle((0, 0.905), 1, 0.095, facecolor=INK_DARK, edgecolor="none", zorder=1)
+    )
+    bg_ax.text(
+        0.045,
+        0.968,
+        "YELP TABULAR + TEXT LAB   |   PART 3 OF 3",
+        color="#5EEAD4",
+        fontsize=9.5,
+        fontweight="bold",
+        va="center",
+    )
+    bg_ax.text(
+        0.045,
+        0.930,
+        "Operational Triage & Two-Sided Cold Start",
+        color="#FFFFFF",
+        fontsize=16.5,
+        fontweight="bold",
+        va="center",
+    )
+    bg_ax.text(
+        0.045,
+        0.878,
+        (
+            "Top-10% triage catches ~1 in 3 negative reviews in every regime  |  "
+            "Try your city via --holdout-metro"
+        ),
+        color=INK_MUTED,
+        fontsize=8.7,
+        va="center",
+    )
+
+    # Top Card: Top-k% Precision curve across Test A, Test B, Test C (M3 MiniLM)
+    _add_card(bg_ax, 0.045, 0.505, 0.91, 0.350, facecolor=BG_CARD, edgecolor=BORDER_SUBTLE)
+    bg_ax.text(
+        0.065,
+        0.832,
+        "1. TOP-k% OPERATIONAL TRIAGE CURVE  (Precision by Review Capacity, M3 MiniLM)",
+        color=INK_DARK,
+        fontsize=8.9,
+        fontweight="bold",
+        va="center",
+        zorder=4,
+    )
+    bg_ax.text(
+        0.065,
+        0.806,
+        (
+            "No arbitrary cost weights required: compare how precision holds up "
+            "as triage capacity grows from 1% to 50%"
+        ),
+        color=INK_MUTED,
+        fontsize=7.7,
+        va="center",
+        zorder=4,
+    )
+
+    ax1 = fig.add_axes([0.115, 0.552, 0.80, 0.228], facecolor=BG_CARD)
+    ax1.set_zorder(5)
+    triage_model = "m3" if "m3" in triage_df["model"].unique().to_list() else "m1"
+    split_styles = [
+        ("test_a", "Philly 2019 (Test A)", ACCENT_BLUE, "o", "-"),
+        ("test_b", "COVID 2020-21 (Test B)", ACCENT_TEAL, "s", "-"),
+        ("test_c", "Tampa 2019 (Test C)", ACCENT_CORAL, "^", "--"),
+    ]
+    for s_key, lbl, col, mk, ls in split_styles:
+        sub = triage_df.filter((pl.col("split") == s_key) & (pl.col("model") == triage_model)).sort(
+            "frac"
+        )
+        if sub.is_empty():
+            continue
+        sub = sub.filter(pl.col("frac") <= 0.50)
+        xs = [float(f) * 100.0 for f in sub["frac"].to_list()]
+        ys = [float(p) for p in sub["precision"].to_list()]
+        ax1.plot(xs, ys, color=col, marker=mk, linestyle=ls, lw=2.2, markersize=5.0, label=lbl)
+        row10 = sub.filter(pl.col("frac") == 0.10)
+        if row10.height:
+            p10 = float(row10["precision"][0])
+            offsets = {
+                "test_a": (4.0, p10 - 0.068),
+                "test_b": (11.5, p10 + 0.048),
+                "test_c": (11.5, p10 - 0.008),
+            }
+            tx, ty = offsets.get(s_key, (12.0, p10))
+            ax1.annotate(
+                f"{p10:.1%}",
+                xy=(10.0, p10),
+                xytext=(tx, ty),
+                fontsize=7.3,
+                fontweight="bold",
+                color=col,
+            )
+
+    ax1.axvline(10.0, color=INK_MUTED, linestyle=":", linewidth=1.2, alpha=0.8)
+    ax1.text(10.6, 0.90, "10% triage\ncapacity", color=INK_MUTED, fontsize=7.0, va="top")
+    ax1.set_xlim(0.0, 52.0)
+    ax1.set_ylim(0.30, 0.95)
+    ax1.yaxis.set_major_formatter(plt.FuncFormatter(lambda v, _: f"{v:.0%}"))
+    ax1.xaxis.set_major_formatter(plt.FuncFormatter(lambda v, _: f"{v:.0f}%"))
+    ax1.set_xlabel("Share of incoming reviews flagged for triage", fontsize=8.0)
+    ax1.set_ylabel("Precision (stars <= 2)", fontsize=8.0)
+    ax1.tick_params(labelsize=7.7)
+    ax1.grid(axis="both", linestyle=":", alpha=0.45, color="#94A3B8")
+    ax1.spines["top"].set_visible(False)
+    ax1.spines["right"].set_visible(False)
+    ax1.legend(
+        loc="upper right", frameon=True, facecolor=BG_CARD, edgecolor=BORDER_SUBTLE, fontsize=7.6
+    )
+
+    # Bottom Card: Two-sided cold-start ROC-AUC (M3 MiniLM) across Test A vs Test C
+    _add_card(bg_ax, 0.045, 0.075, 0.91, 0.402, facecolor=BG_CARD, edgecolor=BORDER_SUBTLE)
+    bg_ax.text(
+        0.065,
+        0.452,
+        "2. TWO-SIDED COLD-START PERFORMANCE  (ROC-AUC, M3 MiniLM)",
+        color=INK_DARK,
+        fontsize=8.9,
+        fontweight="bold",
+        va="center",
+        zorder=4,
+    )
+    bg_ax.text(
+        0.065,
+        0.426,
+        (
+            "Repeat users rank highest (0.82-0.84 AUC); "
+            "double cold-start (0 biz + 0 user) drops to 0.67-0.74"
+        ),
+        color=INK_MUTED,
+        fontsize=7.7,
+        va="center",
+        zorder=4,
+    )
+
+    ax2 = fig.add_axes([0.115, 0.145, 0.80, 0.250], facecolor=BG_CARD)
+    ax2.set_zorder(5)
+    slice_order = [
+        ("established_10_plus", "repeat_user_1_plus", "Established +\nRepeat User"),
+        ("established_10_plus", "cold_user_0", "Established +\nCold User"),
+        ("low_1_9", "repeat_user_1_plus", "Low-Hist (1-9) +\nRepeat User"),
+        ("low_1_9", "cold_user_0", "Low-Hist (1-9) +\nCold User"),
+        ("cold_0", "repeat_user_1_plus", "Cold Biz (0) +\nRepeat User"),
+        ("cold_0", "cold_user_0", "Cold Biz (0) +\nCold User"),
+    ]
+    sl_lookup = {
+        (r["split"], r["biz_history_bucket"], r["user_segment"]): r
+        for r in slices_df.filter(pl.col("model") == triage_model).to_dicts()
+    }
+
+    w = 0.25
+    xs_base = list(range(len(slice_order)))
+    for s_idx, (s_key, lbl, col) in enumerate(
+        [
+            ("test_a", "Philly '19 (Test A)", ACCENT_BLUE),
+            ("test_b", "COVID '20-'21 (Test B)", ACCENT_TEAL),
+            ("test_c", "Tampa '19 (Test C)", ACCENT_CORAL),
+        ]
+    ):
+        offset = (s_idx - 1) * w
+        vals = []
+        for bb, us, _ in slice_order:
+            rec = sl_lookup.get((s_key, bb, us))
+            vals.append(float(rec["roc_auc"]) if rec and rec["roc_auc"] is not None else 0.0)
+        xs = [x + offset for x in xs_base]
+        ax2.bar(xs, vals, width=w * 0.90, color=col, label=lbl, zorder=3)
+        for xp, v in zip(xs, vals, strict=True):
+            if v > 0 and s_key == "test_c":
+                ax2.text(
+                    xp,
+                    v + 0.010,
+                    f"{v:.2f}",
+                    ha="center",
+                    va="bottom",
+                    fontsize=6.5,
+                    fontweight="bold",
+                    color=col,
+                    rotation=0,
+                )
+
+    ax2.set_ylim(0.55, 0.90)
+    ax2.set_xticks(xs_base)
+    ax2.set_xticklabels([lbl for _, _, lbl in slice_order], fontsize=7.0)
+    ax2.set_ylabel("ROC-AUC", fontsize=8.0)
+    ax2.tick_params(axis="y", labelsize=7.7)
+    ax2.grid(axis="y", linestyle=":", alpha=0.45, color="#94A3B8")
+    ax2.spines["top"].set_visible(False)
+    ax2.spines["right"].set_visible(False)
+    ax2.legend(loc="upper right", ncol=3, frameon=False, fontsize=7.3, columnspacing=0.9)
+
+    # Footer
+    bg_ax.text(
+        0.045,
+        0.032,
+        (
+            "End of 3-part series  |  Reproduce with your own Yelp metro: "
+            "yelp-lab build --holdout-metro <city>"
+        ),
+        color=INK_MUTED,
+        fontsize=7.6,
+        va="center",
+    )
+    bg_ax.text(
+        0.955,
+        0.032,
+        "2 / 2",
+        color=INK_DARK,
+        fontsize=8.5,
+        fontweight="bold",
+        ha="right",
+        va="center",
+    )
+    return fig
+
+
+def build_part3_carousel(
+    *,
+    results_dir: Path,
+    out_pdf: Path,
+    preview_dir: Path | None = None,
+) -> Path:
+    """Build the 2-slide 8x10 portrait Part 3 PDF carousel from frozen aggregate CSVs."""
+    part3_dir = results_dir / "part3"
+    metrics_df = pl.read_csv(part3_dir / "generalization_metrics_part3.csv")
+    triage_df = pl.read_csv(part3_dir / "triage_curves_part3.csv")
+    slices_df = pl.read_csv(part3_dir / "cold_start_slices_part3.csv")
+    boot_path = part3_dir / "generalization_bootstraps_part3.csv"
+    boot_df = pl.read_csv(boot_path) if boot_path.exists() else pl.DataFrame()
+
+    fig1 = _render_part3_slide1(metrics_df, boot_df)
+    fig2 = _render_part3_slide2(triage_df, slices_df)
+
+    out_pdf.parent.mkdir(parents=True, exist_ok=True)
+    with PdfPages(out_pdf) as pdf:
+        pdf.savefig(fig1, dpi=200)
+        pdf.savefig(fig2, dpi=200)
+
+    if preview_dir is not None:
+        preview_dir.mkdir(parents=True, exist_ok=True)
+        fig1.savefig(preview_dir / "part3_slide1.png", dpi=180)
+        fig2.savefig(preview_dir / "part3_slide2.png", dpi=180)
+
+    plt.close(fig1)
+    plt.close(fig2)
+    return out_pdf

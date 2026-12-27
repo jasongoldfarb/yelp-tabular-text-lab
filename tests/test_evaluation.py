@@ -11,12 +11,13 @@ import pytest
 
 from yelp_lab.benchmark import run_benchmark
 from yelp_lab.build import build_metro_datasets
-from yelp_lab.carousels import build_part2_carousel
+from yelp_lab.carousels import build_part2_carousel, build_part3_carousel
 from yelp_lab.constants import FORBIDDEN_AGGREGATE_COLUMNS
 from yelp_lab.evaluation import (
     compute_ece,
     compute_top_k_precision_lift,
     evaluate_part2,
+    evaluate_part3,
     run_paired_bootstrap,
 )
 
@@ -149,3 +150,49 @@ def test_part2_carousel_pdf_generation(synthetic_raw_dir: Path, tmp_path: Path) 
     assert b"/Count 2" in pdf_bytes
     assert (preview_dir / "part2_slide1.png").exists()
     assert (preview_dir / "part2_slide2.png").exists()
+
+
+def test_evaluate_part3_and_carousel_end_to_end(synthetic_raw_dir: Path, tmp_path: Path) -> None:
+    data_dir = tmp_path / "local"
+    pred_dir = tmp_path / "preds"
+    results_root = tmp_path / "results"
+    part2_dir = results_root / "part2"
+    part3_dir = results_root / "part3"
+    build_metro_datasets(synthetic_raw_dir, data_dir, "Philadelphia", "Tampa")
+    run_benchmark(
+        data_dir=data_dir,
+        out_dir=pred_dir,
+        results_dir=part2_dir,
+        primary_metro="Philadelphia",
+        holdout_metro="Tampa",
+        with_embeddings=True,
+        encoder_fn=_mock_encoder,
+    )
+
+    written = evaluate_part3(pred_dir=pred_dir, out_dir=part3_dir, n_bootstraps=30, seed=11)
+    expected = {
+        "generalization_metrics_part3.csv",
+        "cold_start_slices_part3.csv",
+        "triage_curves_part3.csv",
+        "calibration_drift_part3.csv",
+        "generalization_bootstraps_part3.csv",
+    }
+    assert expected.issubset(set(written.keys()))
+    for csv_path in written.values():
+        df = pl.read_csv(csv_path)
+        assert df.height > 0
+        assert {c.lower() for c in df.columns}.isdisjoint(FORBIDDEN_AGGREGATE_COLUMNS)
+
+    out_pdf = results_root / "carousels" / "part3_generalization_carousel.pdf"
+    preview_dir = tmp_path / "previews_p3"
+    pdf_path = build_part3_carousel(
+        results_dir=results_root,
+        out_pdf=out_pdf,
+        preview_dir=preview_dir,
+    )
+    assert pdf_path.exists()
+    pdf_bytes = pdf_path.read_bytes()
+    assert pdf_bytes.startswith(b"%PDF")
+    assert b"/Count 2" in pdf_bytes
+    assert (preview_dir / "part3_slide1.png").exists()
+    assert (preview_dir / "part3_slide2.png").exists()

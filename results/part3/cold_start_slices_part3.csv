@@ -1,0 +1,73 @@
+split,split_label,biz_history_bucket,user_segment,model,n_rows,base_rate,roc_auc,pr_auc,brier,ece_10bin,top10_precision,top10_lift
+test_a,Philly 2019 (Test A),cold_0,cold_user_0,m1,178,0.20787,0.697336,0.342559,0.156351,0.056181,0.33333,1.6036
+test_a,Philly 2019 (Test A),cold_0,cold_user_0,m2a,178,0.20787,0.667242,0.351479,0.156343,0.077428,0.33333,1.6036
+test_a,Philly 2019 (Test A),cold_0,cold_user_0,m3,178,0.20787,0.671459,0.326502,0.159251,0.068158,0.33333,1.6036
+test_a,Philly 2019 (Test A),cold_0,cold_user_0,m3_plus,178,0.20787,0.691585,0.380674,0.152618,0.087313,0.33333,1.6036
+test_a,Philly 2019 (Test A),cold_0,repeat_user_1_plus,m1,408,0.11765,0.785938,0.357479,0.090135,0.049111,0.34146,2.9024
+test_a,Philly 2019 (Test A),cold_0,repeat_user_1_plus,m2a,408,0.11765,0.784086,0.326472,0.092032,0.025518,0.39024,3.3171
+test_a,Philly 2019 (Test A),cold_0,repeat_user_1_plus,m3,408,0.11765,0.796354,0.352326,0.090252,0.041375,0.39024,3.3171
+test_a,Philly 2019 (Test A),cold_0,repeat_user_1_plus,m3_plus,408,0.11765,0.790741,0.328132,0.092063,0.040767,0.39024,3.3171
+test_a,Philly 2019 (Test A),low_1_9,cold_user_0,m1,3015,0.33566,0.803498,0.671598,0.165158,0.023323,0.79801,2.3775
+test_a,Philly 2019 (Test A),low_1_9,cold_user_0,m2a,3015,0.33566,0.809337,0.682957,0.16314,0.024709,0.8245,2.4564
+test_a,Philly 2019 (Test A),low_1_9,cold_user_0,m3,3015,0.33566,0.805114,0.677673,0.164221,0.022742,0.82119,2.4465
+test_a,Philly 2019 (Test A),low_1_9,cold_user_0,m3_plus,3015,0.33566,0.8078,0.685712,0.163575,0.030793,0.84437,2.5156
+test_a,Philly 2019 (Test A),low_1_9,repeat_user_1_plus,m1,5439,0.23056,0.8147,0.596907,0.13197,0.017535,0.7114,3.0856
+test_a,Philly 2019 (Test A),low_1_9,repeat_user_1_plus,m2a,5439,0.23056,0.81626,0.598461,0.131774,0.020879,0.70404,3.0537
+test_a,Philly 2019 (Test A),low_1_9,repeat_user_1_plus,m3,5439,0.23056,0.815554,0.592354,0.13223,0.019764,0.70221,3.0457
+test_a,Philly 2019 (Test A),low_1_9,repeat_user_1_plus,m3_plus,5439,0.23056,0.816497,0.596103,0.132035,0.021442,0.70772,3.0696
+test_a,Philly 2019 (Test A),established_10_plus,cold_user_0,m1,29496,0.29774,0.782095,0.632262,0.162011,0.016399,0.76983,2.5856
+test_a,Philly 2019 (Test A),established_10_plus,cold_user_0,m2a,29496,0.29774,0.782612,0.634061,0.161842,0.018314,0.77458,2.6016
+test_a,Philly 2019 (Test A),established_10_plus,cold_user_0,m3,29496,0.29774,0.783882,0.635597,0.161304,0.016574,0.77695,2.6095
+test_a,Philly 2019 (Test A),established_10_plus,cold_user_0,m3_plus,29496,0.29774,0.78442,0.636582,0.161228,0.017339,0.77593,2.6061
+test_a,Philly 2019 (Test A),established_10_plus,repeat_user_1_plus,m1,62647,0.17064,0.823325,0.544274,0.106686,0.005716,0.62777,3.679
+test_a,Philly 2019 (Test A),established_10_plus,repeat_user_1_plus,m2a,62647,0.17064,0.823756,0.545727,0.1066,0.005637,0.62634,3.6705
+test_a,Philly 2019 (Test A),established_10_plus,repeat_user_1_plus,m3,62647,0.17064,0.823394,0.54626,0.106508,0.004585,0.62729,3.6762
+test_a,Philly 2019 (Test A),established_10_plus,repeat_user_1_plus,m3_plus,62647,0.17064,0.823666,0.546181,0.106519,0.004957,0.62889,3.6855
+test_b,Philly 2020-21 COVID (Test B),cold_0,cold_user_0,m1,131,0.17557,0.700081,0.422879,0.136614,0.083351,0.46154,2.6288
+test_b,Philly 2020-21 COVID (Test B),cold_0,cold_user_0,m2a,131,0.17557,0.679952,0.41156,0.140102,0.085361,0.46154,2.6288
+test_b,Philly 2020-21 COVID (Test B),cold_0,cold_user_0,m3,131,0.17557,0.677536,0.35568,0.141678,0.082649,0.46154,2.6288
+test_b,Philly 2020-21 COVID (Test B),cold_0,cold_user_0,m3_plus,131,0.17557,0.69847,0.394654,0.138962,0.076701,0.46154,2.6288
+test_b,Philly 2020-21 COVID (Test B),cold_0,repeat_user_1_plus,m1,405,0.09877,0.777671,0.303965,0.082152,0.050807,0.35,3.5438
+test_b,Philly 2020-21 COVID (Test B),cold_0,repeat_user_1_plus,m2a,405,0.09877,0.779589,0.301823,0.08207,0.048618,0.325,3.2906
+test_b,Philly 2020-21 COVID (Test B),cold_0,repeat_user_1_plus,m3,405,0.09877,0.774589,0.297698,0.083298,0.060875,0.375,3.7969
+test_b,Philly 2020-21 COVID (Test B),cold_0,repeat_user_1_plus,m3_plus,405,0.09877,0.767534,0.304891,0.083999,0.063712,0.325,3.2906
+test_b,Philly 2020-21 COVID (Test B),low_1_9,cold_user_0,m1,3278,0.35845,0.825377,0.720148,0.160745,0.035423,0.82012,2.288
+test_b,Philly 2020-21 COVID (Test B),low_1_9,cold_user_0,m2a,3278,0.35845,0.829883,0.727508,0.158993,0.033091,0.83537,2.3305
+test_b,Philly 2020-21 COVID (Test B),low_1_9,cold_user_0,m3,3278,0.35845,0.828972,0.726079,0.159546,0.03186,0.81707,2.2795
+test_b,Philly 2020-21 COVID (Test B),low_1_9,cold_user_0,m3_plus,3278,0.35845,0.829809,0.730685,0.158635,0.033528,0.84146,2.3475
+test_b,Philly 2020-21 COVID (Test B),low_1_9,repeat_user_1_plus,m1,6050,0.23537,0.843009,0.650761,0.124232,0.012103,0.75702,3.2163
+test_b,Philly 2020-21 COVID (Test B),low_1_9,repeat_user_1_plus,m2a,6050,0.23537,0.843536,0.653199,0.123778,0.009609,0.76198,3.2374
+test_b,Philly 2020-21 COVID (Test B),low_1_9,repeat_user_1_plus,m3,6050,0.23537,0.844095,0.653693,0.123591,0.010774,0.7686,3.2654
+test_b,Philly 2020-21 COVID (Test B),low_1_9,repeat_user_1_plus,m3_plus,6050,0.23537,0.843658,0.652709,0.123702,0.009801,0.76529,3.2514
+test_b,Philly 2020-21 COVID (Test B),established_10_plus,cold_user_0,m1,29007,0.33585,0.782434,0.677681,0.170883,0.038011,0.84143,2.5054
+test_b,Philly 2020-21 COVID (Test B),established_10_plus,cold_user_0,m2a,29007,0.33585,0.784038,0.680096,0.170295,0.039392,0.84281,2.5095
+test_b,Philly 2020-21 COVID (Test B),established_10_plus,cold_user_0,m3,29007,0.33585,0.785181,0.682691,0.169501,0.034698,0.84454,2.5146
+test_b,Philly 2020-21 COVID (Test B),established_10_plus,cold_user_0,m3_plus,29007,0.33585,0.786043,0.683265,0.169229,0.03619,0.84557,2.5177
+test_b,Philly 2020-21 COVID (Test B),established_10_plus,repeat_user_1_plus,m1,64254,0.17963,0.837441,0.592704,0.105861,0.007779,0.68047,3.7881
+test_b,Philly 2020-21 COVID (Test B),established_10_plus,repeat_user_1_plus,m2a,64254,0.17963,0.837477,0.592281,0.105852,0.005865,0.67767,3.7725
+test_b,Philly 2020-21 COVID (Test B),established_10_plus,repeat_user_1_plus,m3,64254,0.17963,0.83832,0.594159,0.10557,0.007567,0.6828,3.8011
+test_b,Philly 2020-21 COVID (Test B),established_10_plus,repeat_user_1_plus,m3_plus,64254,0.17963,0.838327,0.593877,0.105589,0.005755,0.68296,3.802
+test_c,Tampa 2019 Holdout (Test C),cold_0,cold_user_0,m1,139,0.2446,0.740616,0.457039,0.167728,0.112423,0.42857,1.7521
+test_c,Tampa 2019 Holdout (Test C),cold_0,cold_user_0,m2a,139,0.2446,0.717087,0.444888,0.170062,0.059494,0.35714,1.4601
+test_c,Tampa 2019 Holdout (Test C),cold_0,cold_user_0,m3,139,0.2446,0.711485,0.407545,0.173277,0.108711,0.35714,1.4601
+test_c,Tampa 2019 Holdout (Test C),cold_0,cold_user_0,m3_plus,139,0.2446,0.730252,0.41431,0.171009,0.096659,0.35714,1.4601
+test_c,Tampa 2019 Holdout (Test C),cold_0,repeat_user_1_plus,m1,322,0.13354,0.831041,0.476417,0.091688,0.038506,0.46875,3.5102
+test_c,Tampa 2019 Holdout (Test C),cold_0,repeat_user_1_plus,m2a,322,0.13354,0.828457,0.493634,0.090985,0.049335,0.5,3.7442
+test_c,Tampa 2019 Holdout (Test C),cold_0,repeat_user_1_plus,m3,322,0.13354,0.826207,0.480618,0.092061,0.036998,0.46875,3.5102
+test_c,Tampa 2019 Holdout (Test C),cold_0,repeat_user_1_plus,m3_plus,322,0.13354,0.821705,0.474061,0.093544,0.052051,0.4375,3.2762
+test_c,Tampa 2019 Holdout (Test C),low_1_9,cold_user_0,m1,2994,0.37575,0.797787,0.696432,0.174703,0.028041,0.83612,2.2252
+test_c,Tampa 2019 Holdout (Test C),low_1_9,cold_user_0,m2a,2994,0.37575,0.797864,0.697598,0.174524,0.026794,0.82274,2.1896
+test_c,Tampa 2019 Holdout (Test C),low_1_9,cold_user_0,m3,2994,0.37575,0.7963,0.690123,0.175449,0.034235,0.79599,2.1184
+test_c,Tampa 2019 Holdout (Test C),low_1_9,cold_user_0,m3_plus,2994,0.37575,0.796813,0.69313,0.175207,0.026177,0.81271,2.1629
+test_c,Tampa 2019 Holdout (Test C),low_1_9,repeat_user_1_plus,m1,4213,0.24899,0.831206,0.631885,0.133568,0.017016,0.76722,3.0813
+test_c,Tampa 2019 Holdout (Test C),low_1_9,repeat_user_1_plus,m2a,4213,0.24899,0.832877,0.633716,0.133223,0.01008,0.75772,3.0432
+test_c,Tampa 2019 Holdout (Test C),low_1_9,repeat_user_1_plus,m3,4213,0.24899,0.83344,0.640819,0.132458,0.014734,0.76722,3.0813
+test_c,Tampa 2019 Holdout (Test C),low_1_9,repeat_user_1_plus,m3_plus,4213,0.24899,0.834806,0.634165,0.132947,0.010657,0.76485,3.0718
+test_c,Tampa 2019 Holdout (Test C),established_10_plus,cold_user_0,m1,20434,0.31594,0.794559,0.664159,0.162005,0.013712,0.81008,2.564
+test_c,Tampa 2019 Holdout (Test C),established_10_plus,cold_user_0,m2a,20434,0.31594,0.795562,0.667036,0.161368,0.01132,0.82036,2.5965
+test_c,Tampa 2019 Holdout (Test C),established_10_plus,cold_user_0,m3,20434,0.31594,0.795615,0.666352,0.161215,0.006952,0.81791,2.5888
+test_c,Tampa 2019 Holdout (Test C),established_10_plus,cold_user_0,m3_plus,20434,0.31594,0.795835,0.668427,0.161091,0.009689,0.81889,2.5919
+test_c,Tampa 2019 Holdout (Test C),established_10_plus,repeat_user_1_plus,m1,35778,0.19881,0.82032,0.583629,0.118111,0.006403,0.6839,3.44
+test_c,Tampa 2019 Holdout (Test C),established_10_plus,repeat_user_1_plus,m2a,35778,0.19881,0.819856,0.583545,0.1181,0.00425,0.68642,3.4526
+test_c,Tampa 2019 Holdout (Test C),established_10_plus,repeat_user_1_plus,m3,35778,0.19881,0.820143,0.58491,0.117932,0.004683,0.69089,3.4751
+test_c,Tampa 2019 Holdout (Test C),established_10_plus,repeat_user_1_plus,m3_plus,35778,0.19881,0.820588,0.584861,0.11792,0.005228,0.69229,3.4822
