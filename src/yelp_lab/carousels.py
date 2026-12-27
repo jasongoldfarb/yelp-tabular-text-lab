@@ -800,3 +800,660 @@ def build_part1_carousel(
     plt.close(fig1)
     plt.close(fig2)
     return out_pdf
+
+
+def _fmt_runtime(seconds: float) -> str:
+    if seconds >= 3600:
+        return f"{seconds / 60:.0f}m"
+    if seconds >= 60:
+        return f"{seconds / 60:.1f}m"
+    return f"{seconds:.0f}s"
+
+
+def _render_part2_slide1(metrics_df: pl.DataFrame) -> plt.Figure:
+    """Slide 1: 4-tier text ladder metrics table & Lift vs. Compute plot."""
+    fig = plt.figure(figsize=(8, 10), facecolor=BG_CANVAS)
+    bg_ax = fig.add_axes([0, 0, 1, 1], facecolor=BG_CANVAS)
+    bg_ax.set_xlim(0, 1)
+    bg_ax.set_ylim(0, 1)
+    bg_ax.axis("off")
+
+    test_a = metrics_df.filter(pl.col("split") == "test_a")
+    if test_a.is_empty():
+        test_a = metrics_df
+    n_rows = int(test_a["n_rows"][0]) if test_a.height else 0
+    base_rate = float(test_a["base_rate"][0]) if test_a.height else 0.0
+
+    # Top header banner
+    bg_ax.add_patch(
+        mpatches.Rectangle((0, 0.905), 1, 0.095, facecolor=INK_DARK, edgecolor="none", zorder=1)
+    )
+    bg_ax.text(
+        0.045,
+        0.968,
+        "YELP TABULAR + TEXT LAB   |   PART 2 OF 3",
+        color="#5EEAD4",
+        fontsize=9.5,
+        fontweight="bold",
+        va="center",
+    )
+    bg_ax.text(
+        0.045,
+        0.930,
+        "4 Ways to Put Prior Text Into LightGBM",
+        color="#FFFFFF",
+        fontsize=17.0,
+        fontweight="bold",
+        va="center",
+    )
+    bg_ax.text(
+        0.045,
+        0.878,
+        (
+            f"Philadelphia Test A (2019, n = {n_rows:,}, {base_rate:.1%} negative)  |  "
+            "GroupKFold OOF stacking prevents business leakage"
+        ),
+        color=INK_MUTED,
+        fontsize=9.2,
+        va="center",
+    )
+
+    # Top Card: Clean benchmark ladder table
+    _add_card(bg_ax, 0.045, 0.495, 0.91, 0.362, facecolor=BG_CARD, edgecolor=BORDER_SUBTLE)
+    bg_ax.text(
+        0.065,
+        0.835,
+        "1. BENCHMARK LADDER  (Strict Prior Text: ts < review.date  |  Early-Stopped on Val 2018)",
+        color=INK_DARK,
+        fontsize=8.8,
+        fontweight="bold",
+        va="center",
+        zorder=4,
+    )
+
+    order = ["m0", "m1", "m1_plus", "m2b", "m2a", "m3", "m3_plus"]
+    short_labels = {
+        "m0": "M0: LogReg (Tabular)",
+        "m1": "M1: LightGBM (Baseline)",
+        "m1_plus": "M1+: + Text Stats (0 NLP)",
+        "m2b": "M2b: + TF-IDF SVD (skrub)",
+        "m2a": "M2a: + TF-IDF OOF Stack",
+        "m3": "M3: + MiniLM OOF Stack",
+        "m3_plus": "M3+: Combined Text",
+    }
+    by_model = {r["model"]: r for r in test_a.to_dicts()}
+    m1_row = by_model.get("m1")
+    m1_roc = float(m1_row["roc_auc"]) if m1_row else 0.0
+    m1_pr = float(m1_row["pr_auc"]) if m1_row else 0.0
+
+    # Table header row
+    hdr_y = 0.785
+    bg_ax.add_patch(
+        mpatches.Rectangle((0.062, hdr_y - 0.018), 0.876, 0.036, facecolor="#F1F5F9", zorder=3)
+    )
+    cols = [
+        (0.070, "Model Tier", "left"),
+        (0.395, "ROC-AUC", "right"),
+        (0.495, "PR-AUC", "right"),
+        (0.600, "dPR vs M1", "right"),
+        (0.700, "Brier", "right"),
+        (0.785, "ECE", "right"),
+        (0.865, "Top10%", "right"),
+        (0.930, "Time", "right"),
+    ]
+    for cx, cname, ha in cols:
+        bg_ax.text(
+            cx,
+            hdr_y,
+            cname,
+            color=INK_MUTED,
+            fontsize=7.9,
+            fontweight="bold",
+            ha=ha,
+            va="center",
+            zorder=4,
+        )
+
+    present_models = [m for m in order if m in by_model]
+    row_y = 0.739
+    row_step = 0.0385
+    for m_key in present_models:
+        r = by_model[m_key]
+        roc = float(r["roc_auc"])
+        pr = float(r["pr_auc"])
+        dpr = pr - m1_pr
+        brier = float(r["brier"])
+        ece = float(r["ece_10bin"])
+        top10 = float(r["top10_precision"])
+        tot_sec = float(r["total_seconds"])
+
+        if m_key == "m1":
+            bg_ax.add_patch(
+                mpatches.Rectangle(
+                    (0.062, row_y - 0.017), 0.876, 0.034, facecolor=SOFT_BLUE, zorder=2.5
+                )
+            )
+        elif m_key in {"m3", "m3_plus"}:
+            bg_ax.add_patch(
+                mpatches.Rectangle(
+                    (0.062, row_y - 0.017), 0.876, 0.034, facecolor=SOFT_TEAL, zorder=2.5
+                )
+            )
+
+        bg_ax.text(
+            0.070,
+            row_y,
+            short_labels.get(m_key, m_key),
+            color=INK_DARK,
+            fontsize=8.2,
+            fontweight="bold" if m_key in {"m1", "m2a", "m3", "m3_plus"} else "normal",
+            ha="left",
+            va="center",
+            zorder=4,
+        )
+        bg_ax.text(
+            0.395,
+            row_y,
+            f"{roc:.4f}",
+            color=INK_DARK,
+            fontsize=8.1,
+            ha="right",
+            va="center",
+            zorder=4,
+        )
+        bg_ax.text(
+            0.495,
+            row_y,
+            f"{pr:.4f}",
+            color=INK_DARK,
+            fontsize=8.1,
+            ha="right",
+            va="center",
+            zorder=4,
+        )
+        if m_key == "m1":
+            dpr_str, dpr_col = "baseline", ACCENT_BLUE
+        elif m_key == "m0":
+            dpr_str, dpr_col = f"{dpr:+.4f}", INK_MUTED
+        else:
+            dpr_str = f"{dpr:+.4f}"
+            dpr_col = ACCENT_TEAL if dpr >= 0.001 else (ACCENT_CORAL if dpr < 0 else INK_MUTED)
+        bg_ax.text(
+            0.600,
+            row_y,
+            dpr_str,
+            color=dpr_col,
+            fontsize=8.1,
+            fontweight="bold" if m_key in {"m1", "m2a", "m3", "m3_plus"} else "normal",
+            ha="right",
+            va="center",
+            zorder=4,
+        )
+        bg_ax.text(
+            0.700,
+            row_y,
+            f"{brier:.4f}",
+            color=INK_DARK,
+            fontsize=8.0,
+            ha="right",
+            va="center",
+            zorder=4,
+        )
+        bg_ax.text(
+            0.785,
+            row_y,
+            f"{ece:.4f}",
+            color=ACCENT_TEAL if m_key == "m3" else INK_DARK,
+            fontsize=8.0,
+            fontweight="bold" if m_key == "m3" else "normal",
+            ha="right",
+            va="center",
+            zorder=4,
+        )
+        bg_ax.text(
+            0.865,
+            row_y,
+            f"{top10:.1%}",
+            color=INK_DARK,
+            fontsize=8.0,
+            ha="right",
+            va="center",
+            zorder=4,
+        )
+        bg_ax.text(
+            0.930,
+            row_y,
+            _fmt_runtime(tot_sec),
+            color=INK_MUTED,
+            fontsize=8.0,
+            ha="right",
+            va="center",
+            zorder=4,
+        )
+        row_y -= row_step
+
+    # Bottom Card: Lift vs Runtime (log scale)
+    _add_card(bg_ax, 0.045, 0.075, 0.91, 0.395, facecolor=BG_CARD, edgecolor=BORDER_SUBTLE)
+    bg_ax.text(
+        0.065,
+        0.445,
+        "2. PR-AUC LIFT OVER TABULAR LIGHTGBM (M1)  vs.  END-TO-END RUNTIME (LOG SCALE)",
+        color=INK_DARK,
+        fontsize=8.8,
+        fontweight="bold",
+        va="center",
+        zorder=4,
+    )
+    bg_ax.text(
+        0.065,
+        0.420,
+        (
+            "M2a ties M3 on ROC-AUC for ~8x less compute; "
+            "naive text (M1+, M2b) adds noise over strong tabular history"
+        ),
+        color=INK_MUTED,
+        fontsize=7.9,
+        va="center",
+        zorder=4,
+    )
+
+    ax = fig.add_axes([0.135, 0.135, 0.78, 0.255], facecolor=BG_CARD)
+    ax.set_zorder(5)
+    ax.axhline(0.0, color=ACCENT_BLUE, linestyle="--", linewidth=1.2, alpha=0.8, zorder=2)
+
+    plot_specs = {
+        "m1": ("M1 (Baseline)", ACCENT_BLUE, "D", (8, 8)),
+        "m1_plus": ("M1+ (Text Stats)", ACCENT_CORAL, "o", (10, -14)),
+        "m2b": ("M2b (skrub SVD)", ACCENT_AMBER, "s", (10, 10)),
+        "m2a": ("M2a (TF-IDF OOF)", ACCENT_TEAL, "^", (-62, 10)),
+        "m3": ("M3 (MiniLM OOF)", "#0F766E", "o", (-72, -16)),
+        "m3_plus": ("M3+ (Combined)", INK_DARK, "P", (-74, 10)),
+    }
+    xs: list[float] = []
+    ys: list[float] = []
+    for m_key, (lbl, col, mk, offset) in plot_specs.items():
+        if m_key not in by_model:
+            continue
+        r = by_model[m_key]
+        x_val = max(float(r["total_seconds"]), 1.0)
+        y_val = (float(r["pr_auc"]) - m1_pr) * 1000.0  # milli-PR-AUC for clean axis
+        xs.append(x_val)
+        ys.append(y_val)
+        ax.scatter(
+            [x_val], [y_val], s=110, color=col, marker=mk, edgecolor="#FFFFFF", lw=1.2, zorder=5
+        )
+        ax.annotate(
+            f"{lbl}\n({y_val:+.1f} mPR)",
+            xy=(x_val, y_val),
+            xytext=offset,
+            textcoords="offset points",
+            fontsize=7.4,
+            fontweight="bold" if m_key in {"m1", "m2a", "m3", "m3_plus"} else "normal",
+            color=col,
+            ha="left" if offset[0] >= 0 else "left",
+            va="center",
+            zorder=6,
+        )
+
+    ax.set_xscale("log")
+    ax.set_xlim(4.0, max(xs, default=6000.0) * 2.4)
+    y_min = min(ys, default=-1.5) - 0.9
+    y_max = max(ys, default=3.5) + 1.1
+    ax.set_ylim(y_min, y_max)
+    ax.set_xticks([10, 60, 300, 600, 3600, 7200])
+    ax.set_xticklabels(["10s", "1m", "5m", "10m", "60m", "120m"], fontsize=8.0)
+    ax.set_xlabel(
+        "Total feature build + LightGBM train time (Apple Silicon, log scale)", fontsize=8.2
+    )
+    ax.set_ylabel("PR-AUC lift vs. M1 (x 1e-3)", fontsize=8.2)
+    ax.tick_params(axis="y", labelsize=8.0)
+    ax.grid(True, which="major", linestyle=":", alpha=0.45, color="#94A3B8")
+    ax.spines["top"].set_visible(False)
+    ax.spines["right"].set_visible(False)
+
+    # Footer
+    roc_jump = (m1_roc - float(by_model["m0"]["roc_auc"])) if "m0" in by_model else 0.0
+    bg_ax.text(
+        0.045,
+        0.032,
+        f"M0 -> M1 tabular jump alone: +{roc_jump:.4f} ROC-AUC",
+        color=INK_MUTED,
+        fontsize=8.0,
+        va="center",
+    )
+    bg_ax.text(
+        0.955,
+        0.032,
+        "Swipe for CIs & TF-IDF signals ->   1 / 2",
+        color=INK_DARK,
+        fontsize=8.4,
+        fontweight="bold",
+        ha="right",
+        va="center",
+    )
+    return fig
+
+
+def _render_part2_slide2(boot_df: pl.DataFrame, terms_df: pl.DataFrame) -> plt.Figure:
+    """Slide 2: 5,000 paired/clustered bootstrap CIs + top TF-IDF complaint/praise signals."""
+    fig = plt.figure(figsize=(8, 10), facecolor=BG_CANVAS)
+    bg_ax = fig.add_axes([0, 0, 1, 1], facecolor=BG_CANVAS)
+    bg_ax.set_xlim(0, 1)
+    bg_ax.set_ylim(0, 1)
+    bg_ax.axis("off")
+
+    n_draws = int(boot_df["n_draws"][0]) if boot_df.height else 0
+
+    # Top header banner
+    bg_ax.add_patch(
+        mpatches.Rectangle((0, 0.905), 1, 0.095, facecolor=INK_DARK, edgecolor="none", zorder=1)
+    )
+    bg_ax.text(
+        0.045,
+        0.968,
+        "YELP TABULAR + TEXT LAB   |   PART 2 OF 3",
+        color="#5EEAD4",
+        fontsize=9.5,
+        fontweight="bold",
+        va="center",
+    )
+    bg_ax.text(
+        0.045,
+        0.930,
+        "Do Text Gains Clear Noise? CIs & Learned Signals",
+        color="#FFFFFF",
+        fontsize=16.0,
+        fontweight="bold",
+        va="center",
+    )
+    bg_ax.text(
+        0.045,
+        0.878,
+        (
+            f"Philadelphia Test A (2019)  |  {n_draws:,} paired & business-clustered "
+            "bootstrap draws  |  M2a TF-IDF top n-grams"
+        ),
+        color=INK_MUTED,
+        fontsize=9.1,
+        va="center",
+    )
+
+    # Top Card: Forest plot of delta PR-AUC with row-paired vs business-clustered 95% CIs
+    _add_card(bg_ax, 0.045, 0.505, 0.91, 0.352, facecolor=BG_CARD, edgecolor=BORDER_SUBTLE)
+    bg_ax.text(
+        0.065,
+        0.834,
+        "1. PAIRED BOOTSTRAP 95% CIs  (Delta PR-AUC vs. M1 Tabular LightGBM)",
+        color=INK_DARK,
+        fontsize=9.1,
+        fontweight="bold",
+        va="center",
+        zorder=4,
+    )
+    bg_ax.text(
+        0.065,
+        0.808,
+        (
+            "Business-clustered CIs widen slightly vs. row-level, confirming stacked text lift "
+            "(M2a, M3, M3+) stays above zero"
+        ),
+        color=INK_MUTED,
+        fontsize=7.7,
+        va="center",
+        zorder=4,
+    )
+
+    ax1 = fig.add_axes([0.215, 0.555, 0.70, 0.225], facecolor=BG_CARD)
+    ax1.set_zorder(5)
+    ax1.axvline(0.0, color=INK_DARK, linestyle="--", linewidth=1.1, alpha=0.75, zorder=2)
+
+    comp_specs = [
+        ("m3_plus - m1", "M3+ Combined - M1"),
+        ("m3 - m1", "M3 MiniLM - M1"),
+        ("m2a - m1", "M2a TF-IDF - M1"),
+        ("m2b - m1", "M2b SVD - M1"),
+        ("m1_plus - m1", "M1+ Stats - M1"),
+        ("m3 - m2a", "M3 MiniLM - M2a"),
+    ]
+    pr_boot = boot_df.filter(pl.col("metric") == "delta_pr_auc")
+    lookup = {(r["comparison"], r["bootstrap_type"]): r for r in pr_boot.to_dicts()}
+    present = [(k, lbl) for k, lbl in comp_specs if (k, "row_paired") in lookup]
+
+    y_vals = list(range(len(present) - 1, -1, -1))
+    all_x: list[float] = [0.0]
+    for yp, (comp_key, _) in zip(y_vals, present, strict=True):
+        row_r = lookup[(comp_key, "row_paired")]
+        clu_r = lookup.get((comp_key, "business_clustered"))
+
+        pt = float(row_r["delta_point"]) * 1000.0
+        r_lo = float(row_r["ci95_low"]) * 1000.0
+        r_hi = float(row_r["ci95_high"]) * 1000.0
+        all_x.extend([r_lo, r_hi])
+
+        ax1.errorbar(
+            [pt],
+            [yp + 0.14],
+            xerr=[[pt - r_lo], [r_hi - pt]],
+            fmt="o",
+            color=ACCENT_TEAL,
+            ecolor=ACCENT_TEAL,
+            elinewidth=2.0,
+            capsize=3.0,
+            markersize=5.5,
+            label="Row-paired 95% CI" if yp == y_vals[0] else None,
+            zorder=4,
+        )
+        if clu_r is not None:
+            c_lo = float(clu_r["ci95_low"]) * 1000.0
+            c_hi = float(clu_r["ci95_high"]) * 1000.0
+            all_x.extend([c_lo, c_hi])
+            ax1.errorbar(
+                [pt],
+                [yp - 0.14],
+                xerr=[[pt - c_lo], [c_hi - pt]],
+                fmt="s",
+                color=ACCENT_BLUE,
+                ecolor=ACCENT_BLUE,
+                elinewidth=2.0,
+                capsize=3.0,
+                markersize=5.0,
+                label="Business-clustered 95% CI" if yp == y_vals[0] else None,
+                zorder=4,
+            )
+            ax1.text(
+                max(r_hi, c_hi) + 0.15,
+                yp,
+                f"{pt:+.2f}",
+                va="center",
+                fontsize=7.6,
+                fontweight="bold",
+                color=INK_DARK,
+            )
+
+    span = max(all_x) - min(all_x)
+    ax1.set_xlim(min(all_x) - 0.08 * span, max(all_x) + 0.18 * span)
+    ax1.set_yticks(y_vals)
+    ax1.set_yticklabels([lbl for _, lbl in present], fontsize=8.0, fontweight="bold")
+    ax1.set_xlabel("Delta PR-AUC vs. reference (x 1e-3, positive favors candidate)", fontsize=8.0)
+    ax1.tick_params(axis="x", labelsize=7.8)
+    ax1.grid(axis="x", linestyle=":", alpha=0.45, color="#94A3B8")
+    ax1.spines["top"].set_visible(False)
+    ax1.spines["right"].set_visible(False)
+    ax1.legend(
+        loc="lower right", frameon=True, facecolor=BG_CARD, edgecolor=BORDER_SUBTLE, fontsize=7.6
+    )
+
+    # Bottom cards: Top TF-IDF Negative & Positive terms (highlighting Philly proper nouns!)
+    philly_local_terms = {
+        "ppa",
+        "amish",
+        "rocky",
+        "zahav",
+        "tria",
+        "dunkin",
+        "mcdonald",
+        "mcdonalds",
+        "burger king",
+    }
+
+    neg_terms = (
+        terms_df.filter(pl.col("direction") == "negative_review_driver")
+        .sort("rank")
+        .head(10)
+        .to_dicts()
+    )
+    pos_terms = (
+        terms_df.filter(pl.col("direction") == "positive_review_driver")
+        .sort("rank")
+        .head(10)
+        .to_dicts()
+    )
+
+    # Bottom-Left Card: Negative Drivers
+    _add_card(bg_ax, 0.045, 0.075, 0.44, 0.405, facecolor=BG_CARD, edgecolor=BORDER_SUBTLE)
+    bg_ax.text(
+        0.062,
+        0.456,
+        "2. TOP COMPLAINT SIGNALS (M2a)",
+        color=INK_DARK,
+        fontsize=9.1,
+        fontweight="bold",
+        va="center",
+        zorder=4,
+    )
+    bg_ax.text(
+        0.062,
+        0.432,
+        "Amber = Philly/chain proper nouns leaked\npast min_df=20 review-level filtering",
+        color=INK_MUTED,
+        fontsize=7.6,
+        va="center",
+        zorder=4,
+    )
+    ax2 = fig.add_axes([0.165, 0.115, 0.295, 0.280], facecolor=BG_CARD)
+    ax2.set_zorder(5)
+    y2 = list(range(len(neg_terms) - 1, -1, -1))
+    ax2.barh(
+        y2,
+        [float(r["coef"]) for r in neg_terms],
+        color=[
+            ACCENT_AMBER if str(r["term"]).lower() in philly_local_terms else ACCENT_CORAL
+            for r in neg_terms
+        ],
+        height=0.66,
+    )
+    for yp, r in zip(y2, neg_terms, strict=True):
+        ax2.text(
+            float(r["coef"]) + 0.05,
+            yp,
+            f"{float(r['coef']):.2f}",
+            va="center",
+            fontsize=7.3,
+            color=INK_DARK,
+        )
+    ax2.set_yticks(y2)
+    ax2.set_yticklabels([str(r["term"]) for r in neg_terms], fontsize=7.8)
+    ax2.set_xlim(0, max([float(r["coef"]) for r in neg_terms], default=2.5) * 1.24)
+    ax2.tick_params(axis="x", labelsize=7.4)
+    ax2.set_xlabel("LogReg coef (+ drives neg)", fontsize=7.6)
+    ax2.grid(axis="x", linestyle=":", alpha=0.45, color="#94A3B8")
+    ax2.spines["top"].set_visible(False)
+    ax2.spines["right"].set_visible(False)
+
+    # Bottom-Right Card: Positive Drivers
+    _add_card(bg_ax, 0.515, 0.075, 0.44, 0.405, facecolor=BG_CARD, edgecolor=BORDER_SUBTLE)
+    bg_ax.text(
+        0.532,
+        0.456,
+        "3. TOP PRAISE SIGNALS (M2a)",
+        color=INK_DARK,
+        fontsize=9.1,
+        fontweight="bold",
+        va="center",
+        zorder=4,
+    )
+    bg_ax.text(
+        0.532,
+        0.432,
+        "Will Philly tokens (ppa, amish, rocky)\ntransfer to Tampa in Part 3?",
+        color=INK_MUTED,
+        fontsize=7.6,
+        va="center",
+        zorder=4,
+    )
+    ax3 = fig.add_axes([0.678, 0.115, 0.252, 0.280], facecolor=BG_CARD)
+    ax3.set_zorder(5)
+    y3 = list(range(len(pos_terms) - 1, -1, -1))
+    ax3.barh(
+        y3,
+        [abs(float(r["coef"])) for r in pos_terms],
+        color=[
+            ACCENT_AMBER if str(r["term"]).lower() in philly_local_terms else ACCENT_TEAL
+            for r in pos_terms
+        ],
+        height=0.66,
+    )
+    for yp, r in zip(y3, pos_terms, strict=True):
+        val = abs(float(r["coef"]))
+        ax3.text(
+            val + 0.05, yp, f"{float(r['coef']):.2f}", va="center", fontsize=7.3, color=INK_DARK
+        )
+    ax3.set_yticks(y3)
+    ax3.set_yticklabels([str(r["term"]) for r in pos_terms], fontsize=7.8)
+    ax3.set_xlim(0, max([abs(float(r["coef"])) for r in pos_terms], default=2.2) * 1.26)
+    ax3.tick_params(axis="x", labelsize=7.4)
+    ax3.set_xlabel("|LogReg coef| (- drives pos)", fontsize=7.6)
+    ax3.grid(axis="x", linestyle=":", alpha=0.45, color="#94A3B8")
+    ax3.spines["top"].set_visible(False)
+    ax3.spines["right"].set_visible(False)
+
+    # Footer
+    bg_ax.text(
+        0.045,
+        0.032,
+        "Part 3 next: Same Philly models, zero retraining -> COVID 2020-21 & Tampa 2019",
+        color=INK_MUTED,
+        fontsize=8.0,
+        va="center",
+    )
+    bg_ax.text(
+        0.955,
+        0.032,
+        "2 / 2",
+        color=INK_DARK,
+        fontsize=8.5,
+        fontweight="bold",
+        ha="right",
+        va="center",
+    )
+    return fig
+
+
+def build_part2_carousel(
+    *,
+    results_dir: Path,
+    out_pdf: Path,
+    preview_dir: Path | None = None,
+) -> Path:
+    """Build the 2-slide 8x10 portrait Part 2 PDF carousel from frozen aggregate CSVs."""
+    part2_dir = results_dir / "part2"
+    metrics_df = pl.read_csv(part2_dir / "model_metrics_part2.csv")
+    boot_df = pl.read_csv(part2_dir / "paired_bootstrap_deltas.csv")
+    terms_df = pl.read_csv(part2_dir / "top_text_signals.csv")
+
+    fig1 = _render_part2_slide1(metrics_df)
+    fig2 = _render_part2_slide2(boot_df, terms_df)
+
+    out_pdf.parent.mkdir(parents=True, exist_ok=True)
+    with PdfPages(out_pdf) as pdf:
+        pdf.savefig(fig1, dpi=200)
+        pdf.savefig(fig2, dpi=200)
+
+    if preview_dir is not None:
+        preview_dir.mkdir(parents=True, exist_ok=True)
+        fig1.savefig(preview_dir / "part2_slide1.png", dpi=180)
+        fig2.savefig(preview_dir / "part2_slide2.png", dpi=180)
+
+    plt.close(fig1)
+    plt.close(fig2)
+    return out_pdf

@@ -7,10 +7,12 @@ from collections.abc import Sequence
 from pathlib import Path
 
 from yelp_lab import __version__
+from yelp_lab.benchmark import run_benchmark
 from yelp_lab.build import build_metro_datasets
 from yelp_lab.carousels import build_part1_carousel
 from yelp_lab.constants import DEFAULT_HOLDOUT_METRO, DEFAULT_PRIMARY_METRO
 from yelp_lab.eda import run_part1_eda
+from yelp_lab.evaluation import evaluate_part2
 from yelp_lab.point_in_time import DEFAULT_MAX_PRIOR_REVIEWS, DEFAULT_MAX_PRIOR_TIPS
 
 
@@ -79,10 +81,13 @@ def build_parser() -> argparse.ArgumentParser:
 
     bench_cmd = subparsers.add_parser(
         "benchmark",
-        help="Train M0-M3 models on primary train split and score Test A/B/C.",
+        help="Train M0-M3+ models on primary train split and score Val/Test A/B/C.",
     )
     bench_cmd.add_argument("--data-dir", type=Path, default=Path("data/local"))
     bench_cmd.add_argument("--out-dir", type=Path, default=Path("data/local/predictions"))
+    bench_cmd.add_argument("--results-dir", type=Path, default=Path("results/part2"))
+    bench_cmd.add_argument("--metro", default=DEFAULT_PRIMARY_METRO)
+    bench_cmd.add_argument("--holdout-metro", default=DEFAULT_HOLDOUT_METRO)
     bench_cmd.add_argument("--with-embeddings", action="store_true")
 
     eval_cmd = subparsers.add_parser(
@@ -90,8 +95,9 @@ def build_parser() -> argparse.ArgumentParser:
         help="Run aggregate metrics, paired bootstraps, calibration, and error slices.",
     )
     eval_cmd.add_argument("--pred-dir", type=Path, default=Path("data/local/predictions"))
-    eval_cmd.add_argument("--out-dir", type=Path, default=Path("results"))
+    eval_cmd.add_argument("--out-dir", type=Path, default=Path("results/part2"))
     eval_cmd.add_argument("--eval-only", action="store_true")
+    eval_cmd.add_argument("--n-bootstraps", type=int, default=5000)
 
     carousels_cmd = subparsers.add_parser(
         "carousels",
@@ -147,11 +153,50 @@ def main(argv: Sequence[str] | None = None) -> int:
             print(f"  - {name}")
         return 0
 
+    if args.command == "benchmark":
+        manifest = run_benchmark(
+            data_dir=args.data_dir,
+            out_dir=args.out_dir,
+            results_dir=args.results_dir,
+            primary_metro=args.metro,
+            holdout_metro=args.holdout_metro,
+            with_embeddings=args.with_embeddings,
+        )
+        print(f"Benchmark complete! Models trained: {manifest['models']}")
+        for m_key, t_info in manifest["timings_seconds"].items():
+            print(
+                f"  - {m_key:<8} feature={t_info['feature_seconds']:>6.2f}s  "
+                f"train={t_info['train_seconds']:>6.2f}s"
+            )
+        print(f"Manifest written to {args.out_dir / 'runtime_and_manifest.json'}")
+        return 0
+
+    if args.command == "evaluate":
+        written = evaluate_part2(
+            pred_dir=args.pred_dir,
+            out_dir=args.out_dir,
+            n_bootstraps=args.n_bootstraps,
+        )
+        print(f"Wrote {len(written)} aggregate CSVs to {args.out_dir}:")
+        for name in sorted(written):
+            print(f"  - {name}")
+        return 0
+
     if args.command == "carousels":
         if args.part == 1:
             pdf_path = build_part1_carousel(
                 results_dir=args.results_dir,
                 out_pdf=args.out_dir / "part1_eda_carousel.pdf",
+                preview_dir=args.preview_dir,
+            )
+            print(f"Carousel written to {pdf_path}")
+            return 0
+        if args.part == 2:
+            from yelp_lab.carousels import build_part2_carousel
+
+            pdf_path = build_part2_carousel(
+                results_dir=args.results_dir,
+                out_pdf=args.out_dir / "part2_text_ladder_carousel.pdf",
                 preview_dir=args.preview_dir,
             )
             print(f"Carousel written to {pdf_path}")

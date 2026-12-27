@@ -1,0 +1,41 @@
+direction,rank,term,coef
+negative_review_driver,1,ships,2.3414
+negative_review_driver,2,gas,2.289
+negative_review_driver,3,supposed,2.286
+negative_review_driver,4,worst,2.2506
+negative_review_driver,5,ppa,2.1542
+negative_review_driver,6,ghetto,2.0565
+negative_review_driver,7,rip,2.0529
+negative_review_driver,8,scam,2.0364
+negative_review_driver,9,dunkin,2.0187
+negative_review_driver,10,cupcake,2.0135
+negative_review_driver,11,dirty,1.8945
+negative_review_driver,12,payment,1.8298
+negative_review_driver,13,vip,1.8232
+negative_review_driver,14,imax,1.7943
+negative_review_driver,15,realty,1.7882
+negative_review_driver,16,telling,1.7584
+negative_review_driver,17,mcdonald,1.7572
+negative_review_driver,18,mcdonalds,1.7311
+negative_review_driver,19,burger king,1.7183
+negative_review_driver,20,supervisor,1.7174
+positive_review_driver,1,cart,-2.0326
+positive_review_driver,2,amish,-1.9746
+positive_review_driver,3,wait try,-1.8205
+positive_review_driver,4,september,-1.8067
+positive_review_driver,5,bouquet,-1.7456
+positive_review_driver,6,passport,-1.7381
+positive_review_driver,7,searching,-1.7214
+positive_review_driver,8,history,-1.6975
+positive_review_driver,9,recommend trying,-1.684
+positive_review_driver,10,banana pudding,-1.6736
+positive_review_driver,11,easy,-1.6665
+positive_review_driver,12,tria,-1.6523
+positive_review_driver,13,appreciated,-1.6013
+positive_review_driver,14,knowledgeable,-1.5948
+positive_review_driver,15,service ambiance,-1.5888
+positive_review_driver,16,zahav,-1.55
+positive_review_driver,17,foot,-1.5439
+positive_review_driver,18,rocky,-1.5395
+positive_review_driver,19,catering,-1.5239
+positive_review_driver,20,future,-1.5198

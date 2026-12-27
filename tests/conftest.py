@@ -2,9 +2,13 @@
 
 from __future__ import annotations
 
+import os
 from pathlib import Path
 
-import pytest
+os.environ.setdefault("SKB_DATA_DIRECTORY", "/tmp/skrub_data")
+os.environ.setdefault("MPLCONFIGDIR", "/tmp/mplcache")
+
+import pytest  # noqa: E402
 
 from tests.fixtures.synthetic_yelp import write_synthetic_yelp_dataset
 
