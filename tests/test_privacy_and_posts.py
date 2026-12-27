@@ -74,3 +74,16 @@ def test_linkedin_post_drafts_respect_length_and_style_rules(repo_root: Path) ->
             f"{post_path.name} exceeds {MAX_LINKEDIN_POST_CHARS} chars ({len(content)})"
         )
         assert "\u2014" not in content, f"Em-dash found in {post_path.name}"
+
+
+def test_top_text_signals_excludes_blocklisted_terms(repo_root: Path) -> None:
+    from yelp_lab.text_features import PUBLIC_TERM_BLOCKLIST
+
+    csv_path = repo_root / "results" / "part2" / "top_text_signals.csv"
+    if not csv_path.exists():
+        return
+    with csv_path.open("r", encoding="utf-8", newline="") as handle:
+        reader = csv.DictReader(handle)
+        terms = {row["term"].strip().lower() for row in reader if "term" in row}
+    violations = terms & PUBLIC_TERM_BLOCKLIST
+    assert not violations, f"Blocklisted terms {violations} found in {csv_path}"

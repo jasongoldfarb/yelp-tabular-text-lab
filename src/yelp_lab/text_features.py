@@ -35,6 +35,20 @@ from skrub import StringEncoder  # noqa: E402
 DEFAULT_MINILM_MODEL = "sentence-transformers/all-MiniLM-L6-v2"
 _PROB_EPS = 1e-6
 
+# Terms excluded from public aggregate term exports (user-generated derogatory slang
+# and named local businesses/brands, consistent with the repo's no-named-businesses rule).
+PUBLIC_TERM_BLOCKLIST: frozenset[str] = frozenset(
+    {
+        "ghetto",
+        "dunkin",
+        "mcdonald",
+        "mcdonalds",
+        "burger king",
+        "zahav",
+        "tria",
+    }
+)
+
 
 def _safe_logit(probs: np.ndarray) -> np.ndarray:
     clipped = np.clip(probs.astype(np.float64), _PROB_EPS, 1.0 - _PROB_EPS)
@@ -312,8 +326,16 @@ class TfidfOOFStacker:
         coefs = self.model_.coef_.ravel()
         k = min(top_k, len(vocab) // 2 if len(vocab) >= 2 else len(vocab))
 
-        pos_idx = np.argsort(coefs)[::-1][:k]
-        neg_idx = np.argsort(coefs)[:k]
+        pos_sorted = [
+            int(i)
+            for i in np.argsort(coefs)[::-1]
+            if str(vocab[i]).lower() not in PUBLIC_TERM_BLOCKLIST
+        ]
+        neg_sorted = [
+            int(i) for i in np.argsort(coefs) if str(vocab[i]).lower() not in PUBLIC_TERM_BLOCKLIST
+        ]
+        pos_idx = pos_sorted[:k]
+        neg_idx = neg_sorted[:k]
 
         rows: list[dict[str, Any]] = []
         for rank, idx in enumerate(pos_idx, start=1):

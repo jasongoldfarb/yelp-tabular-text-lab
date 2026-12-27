@@ -1284,17 +1284,7 @@ def _render_part2_slide2(boot_df: pl.DataFrame, terms_df: pl.DataFrame) -> plt.F
     )
 
     # Bottom cards: Top TF-IDF Negative & Positive terms (highlighting Philly proper nouns!)
-    philly_local_terms = {
-        "ppa",
-        "amish",
-        "rocky",
-        "zahav",
-        "tria",
-        "dunkin",
-        "mcdonald",
-        "mcdonalds",
-        "burger king",
-    }
+    philly_local_terms = {"ppa", "amish", "rocky"}
 
     neg_terms = (
         terms_df.filter(pl.col("direction") == "negative_review_driver")
@@ -1324,7 +1314,7 @@ def _render_part2_slide2(boot_df: pl.DataFrame, terms_df: pl.DataFrame) -> plt.F
     bg_ax.text(
         0.062,
         0.432,
-        "Amber = Philly/chain proper nouns leaked\npast min_df=20 review-level filtering",
+        "Amber = Philly civic/regional tokens leaked\npast min_df=20 (slang & brands filtered)",
         color=INK_MUTED,
         fontsize=7.6,
         va="center",
