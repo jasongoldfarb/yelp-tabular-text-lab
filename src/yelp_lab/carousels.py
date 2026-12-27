@@ -1314,7 +1314,10 @@ def _render_part2_slide2(boot_df: pl.DataFrame, terms_df: pl.DataFrame) -> plt.F
     bg_ax.text(
         0.062,
         0.432,
-        "Amber = Philly civic/regional tokens leaked\npast min_df=20 (slang & brands filtered)",
+        (
+            "Amber = Philly civic token (ppa = Philly Parking\n"
+            "Authority); slang & named brands filtered"
+        ),
         color=INK_MUTED,
         fontsize=7.6,
         va="center",
