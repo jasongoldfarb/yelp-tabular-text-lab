@@ -1,0 +1,10 @@
+metro,split,n_reviews,n_unique_businesses,n_unique_users,neg_rate,cold_biz_rate,cold_user_rate,has_prior_text_rate,mean_prior_reviews_in_window,mean_prior_tips_in_window
+Philadelphia,warmup,360556,10036,86754,0.1834,0.0278,0.2416,0.9741,16.17,5.18
+Philadelphia,train,296794,11251,113957,0.2055,0.0092,0.3162,0.9926,17.83,7.24
+Philadelphia,val,103621,9103,51290,0.214,0.0066,0.3228,0.9948,18.16,7.29
+Philadelphia,test_a,101183,9060,50934,0.2157,0.0058,0.3231,0.9957,18.24,7.16
+Philadelphia,test_b,103125,9102,50970,0.2322,0.0052,0.3143,0.996,18.12,6.65
+Philadelphia,post_study,2592,1560,1818,0.2257,0.0004,0.3175,1.0,18.69,6.96
+Tampa,post_study,92523,6742,47735,0.2683,0.0053,0.3667,0.9956,17.85,6.33
+Tampa,test_c_warmup,299060,8114,108365,0.22,0.0271,0.3626,0.9779,15.93,6.54
+Tampa,test_c,63880,6321,34622,0.2477,0.0072,0.3689,0.9938,17.65,6.57

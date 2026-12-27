@@ -1,0 +1,13 @@
+metro,window,biz_history_bucket,user_history_bucket,n_reviews,share_of_window,neg_rate,has_prior_text_rate
+Philadelphia,2015-2021,cold_0,cold_user_0,1383,0.0023,0.2379,0.1547
+Philadelphia,2015-2021,cold_0,repeat_user_1_plus,3155,0.0052,0.1357,0.2307
+Philadelphia,2015-2021,established_10_plus,cold_user_0,170515,0.282,0.2965,1.0
+Philadelphia,2015-2021,established_10_plus,repeat_user_1_plus,373044,0.6169,0.1669,1.0
+Philadelphia,2015-2021,low_1_9,cold_user_0,20513,0.0339,0.3362,1.0
+Philadelphia,2015-2021,low_1_9,repeat_user_1_plus,36113,0.0597,0.2348,1.0
+Tampa,2019 (Test C),cold_0,cold_user_0,139,0.0022,0.2446,0.1007
+Tampa,2019 (Test C),cold_0,repeat_user_1_plus,322,0.005,0.1335,0.1584
+Tampa,2019 (Test C),established_10_plus,cold_user_0,20434,0.3199,0.3159,1.0
+Tampa,2019 (Test C),established_10_plus,repeat_user_1_plus,35778,0.5601,0.1988,1.0
+Tampa,2019 (Test C),low_1_9,cold_user_0,2994,0.0469,0.3758,1.0
+Tampa,2019 (Test C),low_1_9,repeat_user_1_plus,4213,0.066,0.249,1.0

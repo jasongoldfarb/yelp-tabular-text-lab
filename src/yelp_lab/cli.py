@@ -8,7 +8,9 @@ from pathlib import Path
 
 from yelp_lab import __version__
 from yelp_lab.build import build_metro_datasets
+from yelp_lab.carousels import build_part1_carousel
 from yelp_lab.constants import DEFAULT_HOLDOUT_METRO, DEFAULT_PRIMARY_METRO
+from yelp_lab.eda import run_part1_eda
 from yelp_lab.point_in_time import DEFAULT_MAX_PRIOR_REVIEWS, DEFAULT_MAX_PRIOR_TIPS
 
 
@@ -65,6 +67,16 @@ def build_parser() -> argparse.ArgumentParser:
         help=f"Max prior business tips kept per anchor (default: {DEFAULT_MAX_PRIOR_TIPS}).",
     )
 
+    eda_cmd = subparsers.add_parser(
+        "eda",
+        help="Export Part 1 aggregate-only EDA & raw-table profile CSVs.",
+    )
+    eda_cmd.add_argument("--raw-dir", type=Path, default=Path("data/raw"))
+    eda_cmd.add_argument("--data-dir", type=Path, default=Path("data/local"))
+    eda_cmd.add_argument("--out-dir", type=Path, default=Path("results/part1"))
+    eda_cmd.add_argument("--metro", default=DEFAULT_PRIMARY_METRO)
+    eda_cmd.add_argument("--holdout-metro", default=DEFAULT_HOLDOUT_METRO)
+
     bench_cmd = subparsers.add_parser(
         "benchmark",
         help="Train M0-M3 models on primary train split and score Test A/B/C.",
@@ -85,8 +97,10 @@ def build_parser() -> argparse.ArgumentParser:
         "carousels",
         help="Generate 2-slide PDF carousels from frozen aggregate CSVs.",
     )
+    carousels_cmd.add_argument("--part", type=int, choices=[1, 2, 3], default=1)
     carousels_cmd.add_argument("--results-dir", type=Path, default=Path("results"))
     carousels_cmd.add_argument("--out-dir", type=Path, default=Path("results/carousels"))
+    carousels_cmd.add_argument("--preview-dir", type=Path, default=None)
 
     return parser
 
@@ -119,6 +133,32 @@ def main(argv: Sequence[str] | None = None) -> int:
             )
         print(f"Manifest written to {args.out_dir / 'manifest.json'}")
         return 0
+
+    if args.command == "eda":
+        written = run_part1_eda(
+            raw_dir=args.raw_dir,
+            data_dir=args.data_dir,
+            out_dir=args.out_dir,
+            primary_metro=args.metro,
+            holdout_metro=args.holdout_metro,
+        )
+        print(f"Wrote {len(written)} aggregate CSVs to {args.out_dir}:")
+        for name in sorted(written):
+            print(f"  - {name}")
+        return 0
+
+    if args.command == "carousels":
+        if args.part == 1:
+            pdf_path = build_part1_carousel(
+                results_dir=args.results_dir,
+                out_pdf=args.out_dir / "part1_eda_carousel.pdf",
+                preview_dir=args.preview_dir,
+            )
+            print(f"Carousel written to {pdf_path}")
+            return 0
+        raise NotImplementedError(
+            f"Part {args.part} carousel will be implemented in Part {args.part}."
+        )
 
     raise NotImplementedError(
         f"Subcommand '{args.command}' is scaffolded and will be implemented in Parts 2-3."
