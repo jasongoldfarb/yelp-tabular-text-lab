@@ -77,6 +77,8 @@ This lab explicitly excludes those snapshot fields and all current-event fields 
 | **M3** | `M1` + mean-pooled `all-MiniLM-L6-v2` embeddings + 5-fold `GroupKFold(by=business_id)` OOF Stack | Semantic generalization in-city (`Test A`), under drift (`Test B`), and cross-city (`Test C`) |
 | **M3+** | `M1` + Text Stats + TF-IDF OOF + MiniLM OOF | Combined upper-bound check against `M3` alone |
 
+For a deeper breakdown of why each feature family, text transformation, and evaluation guardrail was chosen—including pros, cons, and other approaches—see [`docs/methods_and_tradeoffs.md`](docs/methods_and_tradeoffs.md).
+
 ---
 
 ## 3-Part Series & Shipped Deliverables
@@ -167,8 +169,9 @@ uv run yelp-lab build \
 yelp-tabular-text-lab/
 ├── .github/workflows/ci.yml   # Lint, format & 36 synthetic tests on Python 3.10 & 3.12
 ├── docs/
-│   ├── plan.md                # Historic project blueprint & as-built decisions
-│   └── posts/                 # Final LinkedIn 3-part shareout drafts
+│   ├── methods_and_tradeoffs.md # Feature families, text ladder pros/cons & guardrails
+│   ├── plan.md                  # Historic project blueprint & as-built decisions
+│   └── posts/                   # Final LinkedIn 3-part shareout drafts
 ├── notebooks/                 # Executed read-only walkthrough notebooks (Parts 1-3)
 ├── results/
 │   ├── part1/                 # Frozen EDA & leakage-divergence CSVs (7 files)
