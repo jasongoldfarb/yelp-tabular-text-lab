@@ -1,8 +1,8 @@
-Even as an experienced data scientist, there are always tools worth getting real hands-on reps with.
+Even as an experienced data scientist, there are always tools and techniques worth getting real hands-on reps with.
 
-I wanted to put Polars to work on something messier than a clean tutorial CSV, so I started an exploratory modeling lab on the 5 raw JSON tables in the Yelp Open Dataset (8.65 GB, nearly 7M reviews, plus 13M+ check-in timestamps).
+I wanted to run two exploratory deep dives on something messier than a clean tutorial CSV: putting Polars to work on multi-table local ETL, and comparing practical ways to bring unstructured text into a tabular model (from simple text stats to TF-IDF and local embeddings).
 
-The goal: understand what actually drives a negative review (1-2 stars), measure how much lift prior customer text adds over LightGBM, and test how well those signals hold up when behavior changes.
+I built the lab on the 5 raw JSON tables in the Yelp Open Dataset (8.65 GB, nearly 7M reviews, plus 13M+ check-in timestamps) to answer a straightforward question: what drives a negative review (1-2 stars), how much lift do different text methods add over LightGBM, and which signals hold up when behavior changes?
 
 Instead of one random split, I trained on Philadelphia (2015-2017) and held out three stress tests:
 - Philadelphia 2019 (normal baseline)
