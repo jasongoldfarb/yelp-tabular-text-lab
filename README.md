@@ -33,6 +33,23 @@ All models were trained strictly on **Philadelphia `2015-2017`**, early-stopped 
 - **Skip TF-IDF for cross-city transfer:** Context-specific Philadelphia terms (`ppa`, `amish`, `rocky`) helped inside Philly (`M2a` tied `M3` on `Test A` for ~8x less compute), but did not generalize to Tampa, where `M2a` lost business-clustered significance against `M1`.
 - **What I would test next:** Cheap post-hoc recalibration on `M1` (since ranking held up under COVID while ECE nearly doubled from `0.0068` to `0.0132`) before paying for more data or embeddings.
 
+### Additional Unseen-City Check (`Tucson, AZ 2019`)
+
+To confirm Tampa was not a one-off, the exact same Philadelphia-trained models were also scored with zero retraining on **Tucson, AZ (`2019`, `n=52,251`, `27.2%` neg, 100% unseen businesses)** — aggregate CSVs in [`results/extra_tucson/`](results/extra_tucson/) *(not included in the LinkedIn series; note that `test_c` rows in `results/extra_tucson/*.csv` retain the default `split_label` string from `evaluation.py`)*.
+
+| Model (`Tucson 2019`, `n=52,251`, `27.2%` neg) | ROC-AUC | PR-AUC | ECE (10-bin) | Top-10% Precision (Lift) | Clustered Bootstrap vs. `M1` (PR-AUC) |
+|---|---:|---:|---:|---:|---|
+| `M0` LogReg (Tabular) | 0.7908 | 0.5983 | 0.0283 | 72.3% (2.65x) | — |
+| **`M1` LightGBM (No Text)** | **0.8102** | **0.6295** | 0.0089 | 75.7% (2.78x) | Reference |
+| `M1+` + Text Stats | 0.8097 | 0.6294 | 0.0096 | 75.7% (2.78x) | Lagged `M1` |
+| `M2b` + TF-IDF SVD (`skrub`) | 0.8098 | 0.6292 | 0.0108 | 75.4% (2.77x) | Lagged `M1` |
+| `M2a` + TF-IDF OOF | 0.8113 | 0.6324 | 0.0081 | 76.1% (2.79x) | `+0.0029` (`p=0.0056`) |
+| **`M3` + MiniLM OOF** | 0.8109 | 0.6316 | **0.0077** | 76.0% (2.79x) | **`+0.0021` (`p=0.036`)** |
+| `M3+` Combined | **0.8119** | **0.6336** | 0.0080 | **76.1% (2.79x)** | `+0.0042` (`p=0.0004`) |
+
+- **What replicated:** No-text `M1` again delivered ~99% of the best top-10% precision (`75.7%` vs. `76.1%`, non-significant text delta), quick add-ons (`M1+`, `M2b`) still lagged `M1`, and `M3` MiniLM remained statistically significant on PR-AUC (`p=0.036`) and Brier (`p=0.043`) with the **lowest ECE (`0.0077`)** across all four holdouts.
+- **Where Tucson differed from Tampa:** Unlike Tampa (where `M2a` TF-IDF lost clustered significance, `p=0.092`), `M2a` stayed significant in Tucson (`p=0.0056`) and statistically tied `M3` head-to-head (`p=0.41`), showing that TF-IDF cross-city transfer varies by city while `M3` remained the most consistent representation across all four holdouts.
+
 ---
 
 ## Validation Architecture
@@ -157,6 +174,7 @@ yelp-tabular-text-lab/
 │   ├── part1/                 # Frozen EDA & leakage-divergence CSVs (7 files)
 │   ├── part2/                 # Frozen text-ladder, bootstrap & signal CSVs (6 files)
 │   ├── part3/                 # Frozen drift, triage & cold-start CSVs (5 files)
+│   ├── extra_tucson/          # Bonus zero-retrain transfer check on Tucson 2019 (5 files)
 │   └── carousels/             # 2-slide 8x10 PDF carousels (Parts 1-3)
 ├── src/yelp_lab/              # Core package (polars ETL, PIT engine, text ladder, eval, CLI)
 ├── tests/
