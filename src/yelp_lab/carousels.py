@@ -699,7 +699,7 @@ def _render_part1_slide2(
     bg_ax.text(
         0.532,
         0.432,
-        "Missing price_range is NOT random: non-food\nservices drive nearly 3x complaint spread",
+        "$-$$$$ covers dining & retail; big-ticket\nservices land in Missing & drive ~3x spread",
         color=INK_MUTED,
         fontsize=7.9,
         va="center",

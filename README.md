@@ -4,7 +4,7 @@ A domain-agnostic Data Science & applied ML experimentation lab built on the **Y
 
 ## Core Question
 
-> At the moment a customer interacts with a business (`t = review.date`), how well can we predict a negative experience (`stars <= 2`) using strictly point-in-time relational history, do NLP/text features from prior customer reviews actually beat a strong `LightGBM` tabular baseline, and how do those methods hold up under temporal drift (`2020-2021`) and in an unseen city?
+> What actually drives a negative Yelp review (`stars <= 2`), how much lift do NLP/text features from strictly prior customer reviews (`ts < review.date`) add over a strong `LightGBM` tabular baseline, and how do those drivers hold up under a real behavioral shift (`2020-2021` COVID) and zero-retrain transfer to an unseen city?
 
 ---
 

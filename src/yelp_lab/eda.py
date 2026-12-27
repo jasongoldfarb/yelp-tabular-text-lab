@@ -425,6 +425,7 @@ def compute_category_and_price_breakdown(
                     "share_of_window": round(n / total, 4),
                     "neg_rate": round(float(sub["target_neg"].mean()), 4),
                     "has_prior_text_rate": round(float(sub["has_prior_text"].mean()), 4),
+                    "missing_price_rate": round(1.0 - float(sub["has_price_range"].mean()), 4),
                 }
             )
 
@@ -454,6 +455,7 @@ def compute_category_and_price_breakdown(
                     "share_of_window": round(int(rec["n_reviews"]) / total, 4),
                     "neg_rate": float(rec["neg_rate"]),
                     "has_prior_text_rate": float(rec["has_prior_text_rate"]),
+                    "missing_price_rate": 1.0 if rec["price_bucket"] == "Missing" else 0.0,
                 }
             )
 
