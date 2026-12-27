@@ -1,12 +1,20 @@
 # Project Plan: `yelp-tabular-text-lab`
 
+> [!NOTE]
+> **Status: Completed (`v0.1.0`) — As-Built Decisions Along the Way**
+> All three parts of `yelp-tabular-text-lab` (`Philadelphia` + `Tampa`, `36/36` synthetic CI tests, frozen aggregate CSVs, executed notebooks, 2-slide PDF carousels, and finalized LinkedIn drafts) are complete and summarized in [`README.md`](../README.md). This document is preserved as the original design blueprint with four intentional refinements made during execution:
+> 1. **Exploratory driver-analysis framing:** Refined from point-of-visit prediction to exploratory driver modeling because Yelp's `review.date` is review-posting time rather than visit time (strict `prior_date < t_anchor` leakage hygiene remained enforced throughout).
+> 2. **Pure `polars` ETL:** Implemented streaming NDJSON scans, nested JSON parsing, and backward `join_asof` directly in `polars` without adding `featuretools` as a dependency.
+> 3. **Modeling & privacy additions:** Added the `M3+` combined tier (`Stats + TF-IDF OOF + MiniLM OOF`), 5-fold `GroupKFold(by=business_id)` OOF stacking, encode-once CSR sparse pooling, deduplication of 13 raw duplicate tip rows, and `PUBLIC_TERM_BLOCKLIST` (enforced by CI) to keep derogatory slang and named businesses out of public visuals.
+> 4. **Self-contained evaluation:** Implemented calibration drift, tie-invariant Top-k% capacity triage, and 5,000 row-paired + business-clustered bootstraps directly without optional `evidently` or `shap` dependencies.
+
 ## Goal Description
 
 Build a standalone Data Science & ML Engineering repository at `/Users/jasongoldfarb/dev/yelp-tabular-text-lab` (completely separate from `automl-scorecard-audit`) and an accompanying **3-part LinkedIn shareout series** focused on **domain-agnostic Data Science & applied ML experimentation**.
 
 Using the **Yelp Open Dataset** (5 normalized relational tables + nested JSON + 100% English review/tip text), the lab explores a practical production ML question:
 
-> **At the moment a customer visits/interacts with a business (`t = review.date`), how well can we predict a negative experience (`stars <= 2`) using strictly point-in-time relational history—do NLP/text features from prior customer reviews actually beat a strong `LightGBM` tabular baseline—and how do those methods hold up under temporal drift (2020–21) and in an unseen city?**
+> **What drives a negative Yelp review (`stars <= 2`) using strictly point-in-time relational history (`prior_date < review.date`)—do NLP/text features from prior customer reviews actually beat a strong `LightGBM` tabular baseline—and how do those methods hold up under temporal drift (`2020–21` COVID) and in an unseen city?**
 
 > [!NOTE]
 > **Yelp Licensing & Reproducibility Design:** Yelp's Dataset License prohibits redistributing raw or row-level derived Yelp data on GitHub. This repo will **never** commit raw Yelp rows or row-level parquet files. Instead, it ships:
