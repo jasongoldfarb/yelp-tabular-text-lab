@@ -18,7 +18,7 @@ Yelp's business and user tables store ~2022 snapshots. Joining static business r
 Philly review volume cut in half in 2020 while negative rates climbed to 23.8% by 2021. Tampa 2019 starts even higher at 24.8% (+3.2 pp above Philly the same year).
 
 3. "Cold start" and missing fields are strong signals, just not where you'd expect.
-Most people worry about cold start (zero prior history) on brand-new businesses, yet under 1% of reviews hit a business with no prior reviews. Instead, 32% come from first-time reviewers, who are nearly 2x as negative as repeat reviewers (29.6% vs. 16.7%, a familiar selection effect: a bad experience often motivates a first review). Missing price tiers also jump to 29% negative because Automotive and Home Services rarely carry restaurant price tags.
+Most people worry about cold start (zero prior history) on brand-new businesses, yet under 1% of reviews hit a business with no prior reviews. Instead, 32% come from first-time reviewers, who are nearly 2x as negative as repeat reviewers (29.6% vs. 16.7%, a familiar selection effect: a bad experience often motivates a first review). Missing price tiers also jump to 29% negative because Yelp's $-$$$$ tags apply mainly to dining and retail, concentrating higher-complaint categories like Automotive and Home Services in the missing bucket.
 
 Swipe the 2-slide summary for the merge map and EDA charts. Repo and reproducible notebook are in the comments.
 
