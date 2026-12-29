@@ -201,3 +201,11 @@ yelp-tabular-text-lab/
 - **`featuretools` & `Feast` docs**: Reference points for cutoff-time and point-in-time feature correctness (implemented directly in `polars` here).
 - **AutoGluon multimodal tabular+text benchmarks**: Prior art contextualizing the tabular-only vs. TF-IDF vs. embedding comparison (TF-IDF plus out-of-fold linear stacking is also a common pattern in tabular+text competitions).
 - **`Yelp/dataset-examples`**: Historical schema reference for Yelp's nested JSON quirks (replaced here with a modern streaming `polars` parser).
+
+---
+
+## License
+
+The source code in this repository is licensed under the MIT License — see [LICENSE](LICENSE) for details.
+
+External datasets (the [Yelp Open Dataset](https://www.yelp.com/dataset)) and third-party pretrained model weights (`all-MiniLM-L6-v2`, Apache-2.0) are not redistributed here and remain subject to their original provider terms and licenses.
