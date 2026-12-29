@@ -14,7 +14,7 @@ MAX_LINKEDIN_POST_CHARS = 3000
 
 def test_gitignore_excludes_raw_and_local_yelp_data(repo_root: Path) -> None:
     gitignore = (repo_root / ".gitignore").read_text(encoding="utf-8")
-    for required_rule in ("data/raw/", "data/local/", "*.parquet"):
+    for required_rule in ("data/raw/", "data/local/", "*.parquet", "docs/posts/"):
         assert required_rule in gitignore, f"Missing .gitignore rule: {required_rule}"
 
 
@@ -30,6 +30,7 @@ def test_no_raw_yelp_or_parquet_files_tracked_in_git(repo_root: Path) -> None:
     for rel_path in tracked_files:
         assert not rel_path.startswith("data/raw/"), f"Raw Yelp data tracked: {rel_path}"
         assert not rel_path.startswith("data/local/"), f"Local parquet tracked: {rel_path}"
+        assert not rel_path.startswith("docs/posts/"), f"LinkedIn draft tracked: {rel_path}"
         assert not rel_path.endswith(".parquet"), f"Parquet file tracked: {rel_path}"
         if Path(rel_path).name in RAW_YELP_FILES.values():
             assert rel_path.startswith("tests/fixtures/raw_yelp/"), (

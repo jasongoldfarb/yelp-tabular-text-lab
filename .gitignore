@@ -5,6 +5,9 @@ data/local/
 yelp_academic_dataset_*.json
 !tests/fixtures/raw_yelp/yelp_academic_dataset_*.json
 
+# Local LinkedIn post drafts (kept local, never committed)
+docs/posts/
+
 # Python bytecode & packaging
 __pycache__/
 *.py[cod]

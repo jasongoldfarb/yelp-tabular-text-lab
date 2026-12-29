@@ -83,11 +83,11 @@ For a deeper breakdown of why each feature family, text transformation, and eval
 
 ## 3-Part Series & Shipped Deliverables
 
-| Part | Focus | Notebook | Carousel (2-Slide PDF) | Frozen CSVs | LinkedIn Draft |
-|---|---|---|---|---|---|
-| **Part 1** | **EDA & Relational Merge Walkthrough** — Profiling all 5 raw Yelp JSON tables, rebuilding strict point-in-time history in `polars`, and surfacing base-rate shifts, cold-start rates, and informative missingness. | [`part1_yelp_eda_and_joins.ipynb`](notebooks/part1_yelp_eda_and_joins.ipynb) | [`part1_eda_carousel.pdf`](results/carousels/part1_eda_carousel.pdf) | [`results/part1/`](results/part1/) | [`post_01_draft.md`](docs/posts/post_01_draft.md) |
-| **Part 2** | **4 Ways to Put Text into `LightGBM`** — Controlled text ladder from zero-NLP stats to local `MiniLM` embeddings, 5,000 paired & business-clustered bootstraps, calibration, and learned term inspection. | [`part2_text_in_tabular_lab.ipynb`](notebooks/part2_text_in_tabular_lab.ipynb) | [`part2_text_ladder_carousel.pdf`](results/carousels/part2_text_ladder_carousel.pdf) | [`results/part2/`](results/part2/) | [`post_02_draft.md`](docs/posts/post_02_draft.md) |
-| **Part 3** | **Same Model, Next Year, Different City** — Zero-retrain stress testing on COVID `2020-2021` and `Tampa 2019`, calibration drift, top-10% operational triage, two-sided cold start, and final model choice. | [`part3_generalization_stress_test.ipynb`](notebooks/part3_generalization_stress_test.ipynb) | [`part3_generalization_carousel.pdf`](results/carousels/part3_generalization_carousel.pdf) | [`results/part3/`](results/part3/) | [`post_03_draft.md`](docs/posts/post_03_draft.md) |
+| Part | Focus | Notebook | Carousel (2-Slide PDF) | Frozen CSVs |
+|---|---|---|---|---|
+| **Part 1** | **EDA & Relational Merge Walkthrough** — Profiling all 5 raw Yelp JSON tables, rebuilding strict point-in-time history in `polars`, and surfacing base-rate shifts, cold-start rates, and informative missingness. | [`part1_yelp_eda_and_joins.ipynb`](notebooks/part1_yelp_eda_and_joins.ipynb) | [`part1_eda_carousel.pdf`](results/carousels/part1_eda_carousel.pdf) | [`results/part1/`](results/part1/) |
+| **Part 2** | **4 Ways to Put Text into `LightGBM`** — Controlled text ladder from zero-NLP stats to local `MiniLM` embeddings, 5,000 paired & business-clustered bootstraps, calibration, and learned term inspection. | [`part2_text_in_tabular_lab.ipynb`](notebooks/part2_text_in_tabular_lab.ipynb) | [`part2_text_ladder_carousel.pdf`](results/carousels/part2_text_ladder_carousel.pdf) | [`results/part2/`](results/part2/) |
+| **Part 3** | **Same Model, Next Year, Different City** — Zero-retrain stress testing on COVID `2020-2021` and `Tampa 2019`, calibration drift, top-10% operational triage, two-sided cold start, and final model choice. | [`part3_generalization_stress_test.ipynb`](notebooks/part3_generalization_stress_test.ipynb) | [`part3_generalization_carousel.pdf`](results/carousels/part3_generalization_carousel.pdf) | [`results/part3/`](results/part3/) |
 
 ---
 
@@ -170,8 +170,7 @@ yelp-tabular-text-lab/
 ├── .github/workflows/ci.yml   # Lint, format & 36 synthetic tests on Python 3.10 & 3.12
 ├── docs/
 │   ├── methods_and_tradeoffs.md # Feature families, text ladder pros/cons & guardrails
-│   ├── plan.md                  # Historic project blueprint & as-built decisions
-│   └── posts/                   # Final LinkedIn 3-part shareout drafts
+│   └── plan.md                  # Historic project blueprint & as-built decisions
 ├── notebooks/                 # Executed read-only walkthrough notebooks (Parts 1-3)
 ├── results/
 │   ├── part1/                 # Frozen EDA & leakage-divergence CSVs (7 files)
