@@ -61,10 +61,6 @@ def _fmt_runtime(seconds: float) -> str:
     return f"{seconds / 60:.1f}m"
 
 
-def _term_label(term: str) -> str:
-    return term
-
-
 def _init_editorial_slide(
     *,
     title: str,
@@ -1112,13 +1108,13 @@ def _render_part2_slide1(metrics_df: pl.DataFrame) -> plt.Figure:
     return fig
 
 
-def _render_part2_slide2(boot_df: pl.DataFrame, terms_df: pl.DataFrame) -> plt.Figure:
-    """Slide 2: 5,000 business-clustered bootstrap CIs & learned TF-IDF signals."""
+def _render_part2_slide2(boot_df: pl.DataFrame, importance_df: pl.DataFrame) -> plt.Figure:
+    """Slide 2: 5,000 business-clustered bootstrap CIs & M3 LightGBM split gain share."""
     fig, ax = _init_editorial_slide(
-        title="Bootstrap Lift & Learned Terms",
+        title="Bootstrap Lift & Feature Gain",
         eyebrow="Yelp Tabular + Text Lab  ·  Part 2 of 3",
         page_label="02 / 02",
-        subtitle="5,000 business-clustered draws vs. M1 plus top learned TF-IDF review terms",
+        subtitle="5,000 business-clustered draws vs. M1 plus LightGBM split gain share (M3)",
     )
 
     # Top card: Paired/clustered bootstrap 95% CIs (Delta PR-AUC vs M1)
@@ -1185,84 +1181,111 @@ def _render_part2_slide2(boot_df: pl.DataFrame, terms_df: pl.DataFrame) -> plt.F
     ax_ci.set_xlabel("Delta PR-AUC vs. M1 (zero = no improvement)", fontsize=7.9, color=INK_MUTED)
     ax_ci.spines["bottom"].set_visible(False)
 
-    # Bottom card: Top learned TF-IDF terms (Negative vs Positive)
+    # Bottom card: LightGBM Split Gain Share (Tabular History vs. Text Signal)
     _add_card(ax, LEFT, 0.285, CONTENT_W, 0.238, facecolor=BG_CARD, edgecolor=BORDER_GRID)
+    target_model = "m3"
+    imp_sub = importance_df.filter(pl.col("model") == "m3")
+    if imp_sub.height == 0:
+        for fallback in ("m2a", "m1"):
+            cand = importance_df.filter(pl.col("model") == fallback)
+            if cand.height > 0:
+                imp_sub = cand
+                target_model = fallback
+                break
+
+    model_title = target_model.upper()
     ax.text(
         LEFT + 0.024,
         0.502,
-        "Top Learned TF-IDF Terms (Prior Business Reviews, Philly Train)",
+        f"Where {model_title} LightGBM Gets Its Split Gain (Tabular History vs. Text)",
         fontsize=10.0,
         fontweight="bold",
         color=INK_DARK,
         va="center",
     )
 
-    neg_terms = (
-        terms_df.filter(pl.col("direction") == "negative_review_driver").sort("rank").head(7)
-    )
-    pos_terms = (
-        terms_df.filter(pl.col("direction") == "positive_review_driver").sort("rank").head(7)
-    )
+    label_map = {
+        "biz_prior_mean_stars": "Business prior avg stars",
+        "primary_category": "Business category",
+        "biz_prior_neg_rate": "Business prior neg rate",
+        "user_prior_neg_rate": "Reviewer prior neg rate",
+        "user_days_since_prev_review": "Reviewer recency (days)",
+        "user_prior_mean_stars": "Reviewer prior avg stars",
+        "biz_90d_mean_stars": "Business 90-day stars",
+        "biz_90d_neg_rate": "Business 90-day neg rate",
+        "user_tenure_days": "Reviewer tenure",
+        "user_prior_review_count": "Reviewer review count",
+        "biz_days_since_prev_review": "Business recency (days)",
+        "biz_prior_review_count": "Business review count",
+    }
+    text_feat_groups = {
+        "m3": ({"minilm_oof_logit", "minilm_oof_prob"}, "Prior review text (MiniLM OOF)"),
+        "m2a": ({"tfidf_oof_logit", "tfidf_oof_prob"}, "Prior review text (TF-IDF OOF)"),
+    }
+    text_cols, text_label = text_feat_groups.get(target_model, (set(), ""))
 
-    ax_neg = fig.add_axes([LEFT + 0.168, 0.315, 0.245, 0.158])
-    ax_pos = fig.add_axes([LEFT + 0.560, 0.315, 0.255, 0.158])
-    _style_chart_axes(ax_neg, grid_axis="x")
-    _style_chart_axes(ax_pos, grid_axis="x")
+    agg_rows: list[tuple[str, float, bool]] = []
+    text_share = 0.0
+    for r in imp_sub.to_dicts():
+        fname = str(r["feature"])
+        share = float(r["gain_share"]) * 100.0
+        if fname in text_cols:
+            text_share += share
+        else:
+            agg_rows.append((label_map.get(fname, fname.replace("_", " ")), share, False))
+    if text_cols and text_share > 0:
+        agg_rows.append((text_label, text_share, True))
 
-    if neg_terms.height > 0:
-        lbls_n = [_term_label(t) for t in neg_terms["term"].to_list()][::-1]
-        vals_n = [abs(float(c)) for c in neg_terms["coef"].to_list()][::-1]
-        yn = np.arange(len(vals_n))
-        ax_neg.barh(yn, vals_n, height=0.62, color=ACCENT_TERRA, zorder=3)
-        ax_neg.set_yticks(yn)
-        ax_neg.set_yticklabels(lbls_n, fontsize=7.6, color=INK_DARK)
-        ax_neg.set_title(
-            "→ Negative review",
-            fontsize=8.3,
-            fontweight="bold",
-            color=ACCENT_TERRA,
-            loc="left",
-            pad=4,
+    agg_rows.sort(key=lambda item: item[1], reverse=True)
+    top_rows = agg_rows[:7][::-1]
+
+    ax_gain = fig.add_axes([LEFT + 0.258, 0.318, CONTENT_W - 0.318, 0.158])
+    _style_chart_axes(ax_gain, grid_axis="x")
+    if top_rows:
+        g_labels = [row[0] for row in top_rows]
+        g_vals = [row[1] for row in top_rows]
+        g_colors = [ACCENT_TERRA if row[2] else PRIMARY_BLUE for row in top_rows]
+        gy = np.arange(len(top_rows))
+        ax_gain.barh(gy, g_vals, height=0.60, color=g_colors, zorder=3)
+        ax_gain.set_yticks(gy)
+        ax_gain.set_yticklabels(g_labels, fontsize=8.0, color=INK_DARK)
+        max_g = max(g_vals)
+        ax_gain.set_xlim(0, max_g * 1.24)
+        ax_gain.set_xlabel("Share of total LightGBM split gain (%)", fontsize=7.8, color=INK_MUTED)
+        for yi, val, (_, _, is_text) in zip(gy, g_vals, top_rows, strict=True):
+            ax_gain.text(
+                val + max_g * 0.02,
+                yi,
+                f"{val:.1f}%",
+                fontsize=7.6,
+                fontweight="bold" if is_text or val >= 15.0 else "normal",
+                color=ACCENT_TERRA if is_text else INK_DARK,
+                va="center",
+            )
+    ax_gain.spines["bottom"].set_visible(False)
+    ax_gain.tick_params(axis="x", labelsize=7.5)
+
+    if text_share > 0:
+        p2s2_body = (
+            f"Prior review text earned {text_share:.1f}% of {model_title}'s split gain, yet "
+            f"historical star ratings and category still drove most splits. That explains why "
+            f"marginal PR-AUC lift over M1 stays modest even when text carries real signal."
         )
-        ax_neg.set_xlim(0, max(vals_n) * 1.18)
-        ax_neg.spines["bottom"].set_visible(False)
-        ax_neg.tick_params(axis="x", labelsize=7.2)
-
-    if pos_terms.height > 0:
-        lbls_p = [_term_label(t) for t in pos_terms["term"].to_list()][::-1]
-        vals_p = [abs(float(c)) for c in pos_terms["coef"].to_list()][::-1]
-        yp = np.arange(len(vals_p))
-        ax_pos.barh(yp, vals_p, height=0.62, color=PRIMARY_BLUE, zorder=3)
-        ax_pos.set_yticks(yp)
-        ax_pos.set_yticklabels(lbls_p, fontsize=7.6, color=INK_DARK)
-        ax_pos.set_title(
-            "→ Positive review",
-            fontsize=8.3,
-            fontweight="bold",
-            color=PRIMARY_BLUE,
-            loc="left",
-            pad=4,
+    else:
+        p2s2_body = (
+            "Historical star ratings, category, and reviewer history drive the bulk of tree "
+            "splits. Check how much gain text actually adds relative to tabular baselines."
         )
-        ax_pos.set_xlim(0, max(vals_p) * 1.18)
-        ax_pos.spines["bottom"].set_visible(False)
-        ax_pos.tick_params(axis="x", labelsize=7.2)
-
-    neg_sample = ", ".join(neg_terms["term"].to_list()[:3]) if neg_terms.height > 0 else "N/A"
-    pos_sample = ", ".join(pos_terms["term"].to_list()[:3]) if pos_terms.height > 0 else "N/A"
     _add_callout_card(
         ax,
-        heading="Why inspecting learned text weights is non-negotiable",
-        body=(
-            f"Top negative terms: {neg_sample}. Top positive terms: {pos_sample}. "
-            "Always audit learned TF-IDF weights for city-specific or proper-noun memorization "
-            "before trusting sparse n-grams under cross-city transfer."
-        ),
+        heading="Why strong tabular history leaves modest room for text lift",
+        body=p2s2_body,
     )
 
     _add_footer(
         ax,
-        "Source: Frozen Part 2 CSVs (results/part2/). Derogatory slang and named local\n"
-        "businesses/chains are filtered from public charts via PUBLIC_TERM_BLOCKLIST.",
+        "Source: Local Part 2 aggregate CSVs generated from your Yelp Open Dataset download.\n"
+        "Repo: github.com/jasongoldfarb/yelp-tabular-text-lab",
     )
     return fig
 
@@ -1276,11 +1299,11 @@ def build_part2_carousel(
     p2 = results_dir / "part2"
     metrics_df = pl.read_csv(p2 / "model_metrics_part2.csv")
     boot_df = pl.read_csv(p2 / "paired_bootstrap_deltas.csv")
-    terms_df = pl.read_csv(p2 / "top_text_signals.csv")
+    importance_df = pl.read_csv(p2 / "ablation_feature_importance.csv")
 
     figs = [
         _render_part2_slide1(metrics_df),
-        _render_part2_slide2(boot_df, terms_df),
+        _render_part2_slide2(boot_df, importance_df),
     ]
     return _save_pdf_and_previews(figs, out_pdf, preview_dir, "part2")
 

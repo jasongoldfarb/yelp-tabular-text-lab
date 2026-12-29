@@ -78,17 +78,29 @@ def test_linkedin_post_drafts_respect_length_and_style_rules(repo_root: Path) ->
         assert "\u2014" not in content, f"Em-dash found in {post_path.name}"
 
 
-def test_top_text_signals_excludes_blocklisted_terms(repo_root: Path) -> None:
-    from yelp_lab.text_features import PUBLIC_TERM_BLOCKLIST
+def test_top_text_signals_excludes_blocklisted_terms() -> None:
+    import numpy as np
+    from sklearn.feature_extraction.text import TfidfVectorizer
+    from sklearn.linear_model import LogisticRegression
 
-    csv_path = repo_root / "results" / "part2" / "top_text_signals.csv"
-    if not csv_path.exists():
-        return
-    with csv_path.open("r", encoding="utf-8", newline="") as handle:
-        reader = csv.DictReader(handle)
-        terms = {row["term"].strip().lower() for row in reader if "term" in row}
-    violations = terms & PUBLIC_TERM_BLOCKLIST
-    assert not violations, f"Blocklisted terms {violations} found in {csv_path}"
+    from yelp_lab.text_features import PUBLIC_TERM_BLOCKLIST, TfidfOOFStacker
+
+    assert len(PUBLIC_TERM_BLOCKLIST) == 0, "Keep real business/slang terms out of tracked code"
+
+    stacker = TfidfOOFStacker()
+    vec = TfidfVectorizer()
+    x_mat = vec.fit_transform(
+        ["terrible service alpha", "amazing food beta", "bad alpha", "great beta"]
+    )
+    clf = LogisticRegression().fit(x_mat, np.array([1, 0, 1, 0]))
+    stacker.vectorizer_ = vec
+    stacker.model_ = clf
+
+    filtered = stacker.extract_top_terms(top_k=5, exclude_terms=["alpha", "beta"])
+    terms = {t.lower() for t in filtered["term"].to_list()}
+    assert "alpha" not in terms
+    assert "beta" not in terms
+    assert len(terms) > 0
 
 
 def test_committed_notebooks_have_cleared_outputs(repo_root: Path) -> None:

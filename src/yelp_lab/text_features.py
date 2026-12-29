@@ -35,19 +35,10 @@ from skrub import StringEncoder  # noqa: E402
 DEFAULT_MINILM_MODEL = "sentence-transformers/all-MiniLM-L6-v2"
 _PROB_EPS = 1e-6
 
-# Terms excluded from public aggregate term exports (user-generated derogatory slang
-# and named local businesses/brands, consistent with the repo's no-named-businesses rule).
-PUBLIC_TERM_BLOCKLIST: frozenset[str] = frozenset(
-    {
-        "ghetto",
-        "dunkin",
-        "mcdonald",
-        "mcdonalds",
-        "burger king",
-        "zahav",
-        "tria",
-    }
-)
+# Optional default terms excluded from exported term tables.
+# Keep empty in tracked source; supply city-specific or sensitive terms locally via
+# ``extract_top_terms(exclude_terms=...)`` so no real business names or slang live in git.
+PUBLIC_TERM_BLOCKLIST: frozenset[str] = frozenset()
 
 
 def _safe_logit(probs: np.ndarray) -> np.ndarray:
@@ -318,22 +309,25 @@ class TfidfOOFStacker:
         ).astype(np.float32)
         return {"tfidf_oof_prob": probs, "tfidf_oof_logit": logits}
 
-    def extract_top_terms(self, top_k: int = 20) -> pl.DataFrame:
+    def extract_top_terms(
+        self,
+        top_k: int = 20,
+        exclude_terms: Sequence[str] | None = None,
+    ) -> pl.DataFrame:
         """Return top negative-driving and positive-driving TF-IDF n-grams (aggregate only)."""
         if self.vectorizer_ is None or self.model_ is None:
             raise RuntimeError("TfidfOOFStacker must be fit before extract_top_terms().")
+        blocked = set(PUBLIC_TERM_BLOCKLIST)
+        if exclude_terms:
+            blocked.update(t.strip().lower() for t in exclude_terms)
         vocab = self.vectorizer_.get_feature_names_out()
         coefs = self.model_.coef_.ravel()
         k = min(top_k, len(vocab) // 2 if len(vocab) >= 2 else len(vocab))
 
         pos_sorted = [
-            int(i)
-            for i in np.argsort(coefs)[::-1]
-            if str(vocab[i]).lower() not in PUBLIC_TERM_BLOCKLIST
+            int(i) for i in np.argsort(coefs)[::-1] if str(vocab[i]).lower() not in blocked
         ]
-        neg_sorted = [
-            int(i) for i in np.argsort(coefs) if str(vocab[i]).lower() not in PUBLIC_TERM_BLOCKLIST
-        ]
+        neg_sorted = [int(i) for i in np.argsort(coefs) if str(vocab[i]).lower() not in blocked]
         pos_idx = pos_sorted[:k]
         neg_idx = neg_sorted[:k]
 
