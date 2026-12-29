@@ -1,0 +1,47 @@
+# Raw and local row-level Yelp data (NEVER commit per Yelp Dataset License)
+data/raw/
+data/local/
+*.parquet
+yelp_academic_dataset_*.json
+!tests/fixtures/raw_yelp/yelp_academic_dataset_*.json
+
+# Local generated evaluation summaries and carousels (generated locally from user's own Yelp download)
+results/
+
+# Local LinkedIn post drafts (kept local, never committed)
+docs/posts/
+
+# Python bytecode & packaging
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+build/
+dist/
+*.egg-info/
+.eggs/
+
+# Virtual environments
+.venv/
+venv/
+ENV/
+
+# Testing, linting, and type-checking caches
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.coverage
+htmlcov/
+
+# Jupyter & notebook checkpoints
+.ipynb_checkpoints/
+
+# Environment variables & local secrets
+.env
+.env.*
+
+# OS & editor files
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
