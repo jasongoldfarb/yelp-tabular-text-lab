@@ -101,7 +101,7 @@ uv run yelp-lab benchmark --with-embeddings
 uv run yelp-lab evaluate --part 2 --eval-only
 uv run yelp-lab evaluate --part 3 --eval-only
 
-# 5. Generate 2-slide 8x10 portrait PDF carousels locally from results/
+# 5. Generate 2-page 8x10 portrait PDF summary reports locally from results/
 uv run yelp-lab carousels --part 1
 uv run yelp-lab carousels --part 2
 uv run yelp-lab carousels --part 3
@@ -128,7 +128,7 @@ yelp-tabular-text-lab/
 ├── .github/workflows/ci.yml   # Lint, format & 37 synthetic tests on Python 3.10 & 3.12
 ├── docs/
 │   ├── methods_and_tradeoffs.md # Feature families, text ladder pros/cons & guardrails
-│   └── plan.md                  # Historic project blueprint & as-built decisions
+│   └── plan.md                  # Architecture & verification specification
 ├── notebooks/                 # Unexecuted walkthrough templates (Parts 1-3)
 ├── src/yelp_lab/              # Core package (polars ETL, PIT engine, text ladder, eval, CLI)
 ├── tests/
@@ -148,7 +148,7 @@ yelp-tabular-text-lab/
 - **`LightGBM` & `scikit-learn`**: Tabular GBDT and linear baselines, `GroupKFold` OOF stacking, TF-IDF vectorization, calibration curves, and core evaluation metrics.
 - **`skrub` (`StringEncoder`)**: TF-IDF (1-2 grams) + 30-dim `TruncatedSVD` compression baseline (`M2b`).
 - **`sentence-transformers` (`all-MiniLM-L6-v2`)**: Local `$0` dense semantic embeddings (`M3`, cached locally on Apple Silicon MPS / CPU).
-- **`matplotlib`**: Static publication charts inside notebooks and 2-slide portrait PDF carousels.
+- **`matplotlib`**: Static charts inside local notebooks and 2-page portrait PDF summary reports.
 
 ### Conceptual Prior Art
 - **`featuretools` & `Feast` docs**: Reference points for cutoff-time and point-in-time feature correctness (implemented directly in `polars` here).
@@ -161,6 +161,6 @@ yelp-tabular-text-lab/
 
 The source code in this repository is licensed under the MIT License — see [LICENSE](LICENSE) for details.
 
-**No Yelp data, derived dataset summaries, metrics, or charts are distributed in this repository.** Users must independently obtain the [Yelp Open Dataset](https://business.yelp.com/data/resources/open-dataset/) and comply with the Yelp Dataset Terms of Use to run the pipeline locally. Optional pretrained model weights (`sentence-transformers/all-MiniLM-L6-v2`, Apache-2.0) are downloaded locally at runtime when `--with-embeddings` is enabled and remain subject to their original provider license.
+**No Yelp data, derived dataset summaries, metrics, or charts are distributed in this repository.** Users must independently obtain the [Yelp Open Dataset](https://business.yelp.com/data/resources/open-dataset/) and comply with the Yelp Dataset Terms of Use to run the pipeline locally; any public sharing or publication of outputs generated locally from the dataset is governed by those terms. Optional pretrained model weights (`sentence-transformers/all-MiniLM-L6-v2`, Apache-2.0) are downloaded locally at runtime when `--with-embeddings` is enabled and remain subject to their original provider license.
 
 This is an independent, non-commercial educational project and is not affiliated with, endorsed by, or sponsored by Yelp Inc.

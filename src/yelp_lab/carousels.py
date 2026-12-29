@@ -1,6 +1,6 @@
-"""Generate 2-slide 8x10 portrait PDF carousels from frozen aggregate CSVs.
+"""Generate 2-page 8x10 portrait PDF summary reports from local aggregate CSVs.
 
-Follows the unified warm-editorial LinkedIn carousel spec:
+Follows a consistent warm-editorial layout spec:
 - 8.0 x 10.0 in (4:5 portrait, 576 x 720 pt) via matplotlib PdfPages
 - DejaVu Sans (pdf.fonttype = 3), margins left = 0.075, right = 0.925
 - Warm off-white canvas (#F7F5F0), white cards (#FFFFFF), slate blue (#2F5D7E),

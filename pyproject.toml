@@ -7,6 +7,7 @@ name = "yelp-tabular-text-lab"
 version = "0.1.0"
 description = "Point-in-time tabular + text ML lab on the Yelp Open Dataset"
 readme = "README.md"
+license = { file = "LICENSE" }
 requires-python = ">=3.10"
 dependencies = [
     "polars>=1.0",
