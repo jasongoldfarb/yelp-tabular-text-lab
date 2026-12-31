@@ -3,10 +3,11 @@
 from __future__ import annotations
 
 import os
+import tempfile
 from pathlib import Path
 
-os.environ.setdefault("SKB_DATA_DIRECTORY", "/tmp/skrub_data")
-os.environ.setdefault("MPLCONFIGDIR", "/tmp/mplcache")
+os.environ.setdefault("SKB_DATA_DIRECTORY", str(Path(tempfile.gettempdir()) / "skrub_data"))
+os.environ.setdefault("MPLCONFIGDIR", str(Path(tempfile.gettempdir()) / "mplcache"))
 
 import pytest  # noqa: E402
 

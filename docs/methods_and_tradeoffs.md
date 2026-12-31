@@ -78,6 +78,13 @@ The tabular baseline combines `34` static business structural features and `23` 
 > [!IMPORTANT]
 > **Explicitly excluded fields (leakage hygiene):** Yelp's static `business.json` and `user.json` tables contain end-of-dataset snapshots (`business.stars`, `business.review_count`, `user.average_stars`, `user.review_count`). All four, plus current-event fields (`review.text`, `useful`, `funny`, `cool`), are excluded from every model to block future leakage.
 
+### Known Dataset & Parsing Notes (Frozen for Published Metric Parity)
+
+Two upstream Yelp `business.json` quirks are intentionally documented and left frozen so results stay bitwise-reproducible against published runs:
+
+- **`Alcohol` parsing (`"u'none'"` / `"'none'"`):** Yelp's nested `attributes.Alcohol` field stores `"none"` using Python-2 quoted strings (`"u'none'"` or `"'none'"`). `_clean_yelp_scalar` strips quotes and normalizes any `"none"` token to missing, which collapses explicit `"none"` into `"unknown"` alongside missing values. This is non-blocking for model ranking (`alcohol` sits outside the top-20 `LightGBM` split-gain features).
+- **Static `business.json` snapshot limitations (`is_open`, attributes, postal densities):** Yelp's `business.json` table does not carry historical attribute-change or closure timestamps. Consequently, `is_open` (~2022 end-of-dataset open/closed flag), static parsed business attributes/hours/categories, and metro-wide postal-code business densities (`postal_business_density`, `postal_same_primary_cat_density`) are included in `STATIC_BUSINESS_MODEL_FEATURES` as known schema limitations (`is_open` sits outside the top-20 `LightGBM` split-gain features).
+
 ---
 
 ## 4. Text Transformation Ladder
@@ -95,9 +102,9 @@ Implemented in [`src/yelp_lab/text_features.py`](../src/yelp_lab/text_features.p
 - **Cons:** Unsupervised SVD optimizes total text variance rather than target signal, blurring sharp complaint terms and adding noisy columns for tree splits.
 
 ### `M2a` — TF-IDF (1–2 grams) + Business-Grouped OOF Linear Stack
-- **What it does:** Fits `TfidfVectorizer(ngram_range=(1, 2), max_features=50_000, min_df=20, sublinear_tf=True, stop_words="english")` on unique Train prior documents, pools prior reviews and tips with an L2-normalized sparse CSR matrix, and fits a `5`-fold `GroupKFold(by=business_id)` L2 `LogisticRegression` (`C=1.0`) to produce `prob` and `logit` meta-features.
+- **What it does:** Fits `TfidfVectorizer(ngram_range=(1, 2), max_features=50_000, min_df=20, sublinear_tf=True, stop_words="english")` once across all unique prior documents referenced by the primary Train split (within-Train IDF only; zero Val/Test/Holdout leakage), pools prior reviews and tips with an L2-normalized sparse CSR matrix, and fits a `5`-fold `GroupKFold(by=business_id)` L2 `LogisticRegression` (`C=1.0`) strictly inside each fold to produce `prob` and `logit` meta-features.
 - **Pros:** Preserves high-signal sparse n-grams; faster than neural encoding; directly inspectable term weights.
-- **Cons:** Because `min_df=20` counts **reviews** rather than distinct **businesses**, high-volume local businesses can push city-specific tokens into the top weights and hurt cross-city transfer.
+- **Cons:** Because `min_df=20` counts **reviews** rather than distinct **businesses**, high-volume local businesses can push city-specific tokens into the top weights and hurt cross-city transfer. Note also that unsupervised TF-IDF IDF weights are estimated across the full Train corpus rather than refit per OOF fold (a standard fast approximation; supervised linear weights remain strictly out-of-fold by `business_id`).
 
 ### `M3` — Local Sentence Embeddings (`all-MiniLM-L6-v2`) + Business-Grouped OOF Stack
 - **What it does:** Encodes each unique prior review once using `sentence-transformers/all-MiniLM-L6-v2` (`384`-dim, L2-normalized, cached locally as `float16`), mean-pools up to `20` prior reviews per anchor, and fits the same `5`-fold `GroupKFold(by=business_id)` L2 `LogisticRegression` (`C=1.0`) to produce `prob` and `logit` meta-features.
@@ -116,7 +123,7 @@ Implemented in [`src/yelp_lab/text_features.py`](../src/yelp_lab/text_features.p
 - **Why `GroupKFold(by=business_id)` for OOF stacking:** With random K-fold, the same business appears in both training and validation folds. A linear text model then memorizes business identity through recurring words and overstates text lift when stacked into `LightGBM`.
 - **Why encode-once + sparse CSR pooling (`M @ X_unique`):** Concatenating up to `20` prior reviews per row across large anchor tables causes RAM spikes and slow vectorization. Encoding each unique document once (after deduplicating by document ID) and multiplying by a normalized CSR incidence matrix keeps memory bounded and speeds up pooling.
 - **Why `5,000` business-clustered bootstrap draws:** Reviews from the same high-volume business are correlated. Resampling at the business level produces wider, honest confidence intervals alongside standard row-paired bootstraps.
-- **Public term hygiene:** `PUBLIC_TERM_BLOCKLIST` (enforced via [`tests/test_privacy_and_posts.py`](../tests/test_privacy_and_posts.py)) removes derogatory slang and named local businesses/brands from local term tables and generated visuals.
+- **Public term hygiene:** `PUBLIC_TERM_BLOCKLIST` is intentionally kept empty in tracked source code (enforced by [`tests/test_privacy_and_posts.py`](../tests/test_privacy_and_posts.py) so no real business names or slang live in git). Supply city-specific, branded, or sensitive terms locally via `TfidfOOFStacker.extract_top_terms(exclude_terms=...)` before sharing local term tables or visuals.
 
 ---
 

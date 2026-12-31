@@ -9,30 +9,25 @@ prediction parquet files + SHA-256 manifest + runtime timings.
 from __future__ import annotations
 
 import json
-import os
 import time
 from collections.abc import Callable, Sequence
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
-os.environ.setdefault("SKB_DATA_DIRECTORY", "/tmp/skrub_data")
-os.environ.setdefault("MPLCONFIGDIR", "/tmp/mplcache")
+import lightgbm as lgb
+import numpy as np
+import pandas as pd
+import polars as pl
+from sklearn.compose import ColumnTransformer
+from sklearn.impute import SimpleImputer
+from sklearn.linear_model import LogisticRegression
+from sklearn.pipeline import Pipeline
+from sklearn.preprocessing import OneHotEncoder, StandardScaler
 
-import lightgbm as lgb  # noqa: E402
-import numpy as np  # noqa: E402
-import pandas as pd  # noqa: E402
-import polars as pl  # noqa: E402
-from sklearn.compose import ColumnTransformer  # noqa: E402
-from sklearn.impute import SimpleImputer  # noqa: E402
-from sklearn.linear_model import LogisticRegression  # noqa: E402
-from sklearn.pipeline import Pipeline  # noqa: E402
-from sklearn.preprocessing import OneHotEncoder, StandardScaler  # noqa: E402
-
-from yelp_lab.build import parse_metro_spec, sha256_file  # noqa: E402
-from yelp_lab.constants import DEFAULT_HOLDOUT_METRO, DEFAULT_PRIMARY_METRO  # noqa: E402
-from yelp_lab.point_in_time import MODEL_TABULAR_FEATURES, TEXT_METADATA_FEATURES  # noqa: E402
-from yelp_lab.text_features import (  # noqa: E402
+from yelp_lab.build import resolve_metro_specs, sha256_file
+from yelp_lab.point_in_time import MODEL_TABULAR_FEATURES, TEXT_METADATA_FEATURES
+from yelp_lab.text_features import (
     DEFAULT_MINILM_MODEL,
     EmbeddingOOFStacker,
     SkrubSVDEncoder,
@@ -60,9 +55,8 @@ MODEL_DISPLAY_NAMES: dict[str, str] = {
 def _to_lgbm_dataframe(
     df: pl.DataFrame,
     cat_maps: dict[str, dict[str, int]],
-    extra_cols: dict[str, np.ndarray] | None = None,
 ) -> pd.DataFrame:
-    """Convert Polars feature frame + optional text feature dict into LightGBM-ready DataFrame."""
+    """Convert Polars feature frame into a LightGBM-ready DataFrame."""
     data: dict[str, Any] = {}
     for col in NUMERIC_FEATURES:
         arr = df[col].to_numpy()
@@ -77,9 +71,6 @@ def _to_lgbm_dataframe(
             [mapping.get(str(v) if v is not None else "", -1) for v in vals], dtype=np.int32
         )
         data[col] = pd.Categorical(codes)
-    if extra_cols:
-        for col, arr in extra_cols.items():
-            data[col] = np.asarray(arr, dtype=np.float32)
     return pd.DataFrame(data)
 
 
@@ -238,8 +229,8 @@ def run_benchmark(
     data_dir: Path,
     out_dir: Path,
     results_dir: Path,
-    primary_metro: str = DEFAULT_PRIMARY_METRO,
-    holdout_metro: str = DEFAULT_HOLDOUT_METRO,
+    primary_metro: str | None = None,
+    holdout_metro: str | None = None,
     with_embeddings: bool = True,
     minilm_model_name: str = DEFAULT_MINILM_MODEL,
     encoder_fn: Callable[[Sequence[str]], np.ndarray] | None = None,
@@ -249,8 +240,7 @@ def run_benchmark(
     out_dir.mkdir(parents=True, exist_ok=True)
     results_dir.mkdir(parents=True, exist_ok=True)
 
-    primary_spec = parse_metro_spec(primary_metro, role="primary")
-    holdout_spec = parse_metro_spec(holdout_metro, role="holdout")
+    primary_spec, holdout_spec = resolve_metro_specs(data_dir, primary_metro, holdout_metro)
     phl_dir = data_dir / primary_spec.slug
     tpa_dir = data_dir / holdout_spec.slug
 
@@ -279,7 +269,11 @@ def run_benchmark(
         aligned = mod_df.select(["review_id"]).join(
             src_txt.drop(["business_id", "review_ts"]), on="review_id", how="left"
         )
-        assert aligned.height == mod_df.height
+        if aligned.height != mod_df.height:
+            raise ValueError(
+                f"Prior-text join row mismatch on split {split_name!r}: "
+                f"expected {mod_df.height}, got {aligned.height}"
+            )
         splits_txt[split_name] = aligned
 
     y_by_split = {k: df["target_neg"].to_numpy().astype(np.int32) for k, df in splits_mod.items()}

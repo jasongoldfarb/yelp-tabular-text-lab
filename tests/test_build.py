@@ -9,10 +9,12 @@ import polars as pl
 import pytest
 
 from yelp_lab.build import (
+    _parse_hhmm,
     build_metro_datasets,
     parse_business_attributes,
     parse_business_hours,
     parse_metro_spec,
+    resolve_metro_specs,
     sha256_file,
 )
 from yelp_lab.cli import main as cli_main
@@ -223,3 +225,45 @@ def test_build_rejects_duplicate_metros_and_missing_city(
 
     with pytest.raises(ValueError, match="No businesses matched"):
         build_metro_datasets(synthetic_raw_dir, tmp_path / "missing", "Philadelphia", "Atlantis")
+
+
+def test_parse_metro_spec_validation_and_hhmm_bounds() -> None:
+    with pytest.raises(ValueError, match="empty"):
+        parse_metro_spec("   ", role="primary")
+    with pytest.raises(ValueError, match="empty"):
+        parse_metro_spec(", PA", role="primary")
+    with pytest.raises(ValueError, match="empty"):
+        parse_metro_spec("Philadelphia,", role="primary")
+    with pytest.raises(ValueError, match="empty slug"):
+        parse_metro_spec("!!!", role="primary")
+    with pytest.raises(ValueError, match="Expected 'City' or 'City, ST'"):
+        parse_metro_spec("Philadelphia, PA, USA", role="primary")
+    with pytest.raises(ValueError, match="Expected 'City' or 'City, ST'"):
+        parse_metro_spec("Philadelphia, PA, ", role="primary")
+
+    assert _parse_hhmm("0:0") == 0
+    assert _parse_hhmm("24:00") == 24 * 60
+    assert _parse_hhmm("23:59") == 23 * 60 + 59
+    assert _parse_hhmm("24:01") is None
+    assert _parse_hhmm("24:59") is None
+    assert _parse_hhmm("25:00") is None
+
+
+def test_resolve_metro_specs_reads_manifest_city_state_and_falls_back(
+    synthetic_raw_dir: Path, tmp_path: Path
+) -> None:
+    # Fallback to defaults when manifest.json does not exist
+    prim_def, hold_def = resolve_metro_specs(tmp_path / "no_manifest")
+    assert prim_def.slug == "philadelphia"
+    assert hold_def.slug == "tampa"
+
+    # Auto-resolve "City, ST" from manifest.json when omitted
+    data_dir = tmp_path / "with_manifest"
+    build_metro_datasets(synthetic_raw_dir, data_dir, "Philadelphia, PA", "Tampa, FL")
+    prim_res, hold_res = resolve_metro_specs(data_dir)
+    assert prim_res.city == "Philadelphia"
+    assert prim_res.state == "PA"
+    assert prim_res.slug == "philadelphia_pa"
+    assert hold_res.city == "Tampa"
+    assert hold_res.state == "FL"
+    assert hold_res.slug == "tampa_fl"

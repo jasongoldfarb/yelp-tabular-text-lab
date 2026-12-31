@@ -3,16 +3,17 @@
 from __future__ import annotations
 
 import json
-from collections.abc import Sequence
 from pathlib import Path
 
 import numpy as np
 import polars as pl
 
+from tests.helpers import mock_encoder
 from yelp_lab.benchmark import run_benchmark
 from yelp_lab.build import build_metro_datasets
 from yelp_lab.constants import FORBIDDEN_AGGREGATE_COLUMNS
 from yelp_lab.text_features import (
+    DEFAULT_MINILM_MODEL,
     EmbeddingOOFStacker,
     SkrubSVDEncoder,
     TfidfOOFStacker,
@@ -20,22 +21,6 @@ from yelp_lab.text_features import (
     build_or_load_review_embedding_cache,
     pool_prior_review_embeddings,
 )
-
-
-def _mock_encoder(texts: Sequence[str], dim: int = 8) -> np.ndarray:
-    """Deterministic unit-norm embedding encoder for CI (no HuggingFace download)."""
-    out = np.zeros((len(texts), dim), dtype=np.float32)
-    for i, text in enumerate(texts):
-        words = text.lower().split()
-        if not words:
-            continue
-        for w in words:
-            h = sum(ord(ch) for ch in w)
-            out[i, h % dim] += 1.0
-        norm = float(np.linalg.norm(out[i]))
-        if norm > 0:
-            out[i] /= norm
-    return out.astype(np.float16)
 
 
 def test_group_kfold_has_zero_business_overlap() -> None:
@@ -118,13 +103,13 @@ def test_text_transformers_fit_boundary_bitwise_invariant(
         reviews=phl_rev,
         referenced_review_ids=ref_list,
         cache_path=tmp_path / "emb_a.npz",
-        encoder_fn=_mock_encoder,
+        encoder_fn=mock_encoder,
     )
     ids_b, emb_b = build_or_load_review_embedding_cache(
         reviews=mutated_rev,
         referenced_review_ids=ref_list,
         cache_path=tmp_path / "emb_b.npz",
-        encoder_fn=_mock_encoder,
+        encoder_fn=mock_encoder,
     )
     pool_a, has_a = pool_prior_review_embeddings(
         prior_windows=train_txt, review_ids=ids_a, embeddings=emb_a
@@ -160,7 +145,7 @@ def test_benchmark_end_to_end_on_synthetic(synthetic_raw_dir: Path, tmp_path: Pa
         primary_metro="Philadelphia",
         holdout_metro="Tampa",
         with_embeddings=True,
-        encoder_fn=_mock_encoder,
+        encoder_fn=mock_encoder,
     )
 
     assert manifest["models"] == ["m0", "m1", "m1_plus", "m2a", "m2b", "m3", "m3_plus"]
@@ -184,3 +169,185 @@ def test_benchmark_end_to_end_on_synthetic(synthetic_raw_dir: Path, tmp_path: Pa
         df_csv = pl.read_csv(csv_path)
         assert df_csv.height > 0
         assert {c.lower() for c in df_csv.columns}.isdisjoint(FORBIDDEN_AGGREGATE_COLUMNS)
+
+
+def test_embedding_cache_empty_ids_model_switching_and_legacy_npz(tmp_path: Path) -> None:
+    reviews = pl.DataFrame(
+        {
+            "review_id": ["r1", "r2"],
+            "text": ["great service and hot food", "terrible wait and cold fries"],
+        }
+    )
+
+    # 1. Empty referenced_review_ids returns clean empty arrays without error
+    empty_ids, empty_emb = build_or_load_review_embedding_cache(
+        reviews=reviews,
+        referenced_review_ids=[],
+        cache_path=tmp_path / "empty.npz",
+        encoder_fn=mock_encoder,
+    )
+    assert len(empty_ids) == 0
+    assert empty_emb.shape == (0, 8)
+
+    # Strict encoder rejecting empty lists still succeeds on empty/unmatched IDs
+    def _strict_encoder(texts):
+        if not texts:
+            raise ValueError("empty batch not supported")
+        return mock_encoder(texts, dim=8)
+
+    s_ids, s_emb = build_or_load_review_embedding_cache(
+        reviews=reviews,
+        referenced_review_ids=[],
+        cache_path=tmp_path / "strict_empty.npz",
+        encoder_fn=_strict_encoder,
+    )
+    assert len(s_ids) == 0
+    assert s_emb.shape == (0, 384)
+
+    m_ids, m_emb = build_or_load_review_embedding_cache(
+        reviews=reviews,
+        referenced_review_ids=["does_not_exist"],
+        cache_path=tmp_path / "strict_missing.npz",
+        encoder_fn=_strict_encoder,
+    )
+    assert len(m_ids) == 0
+    assert m_emb.shape == (0, 384)
+
+    # 2. Model-name cache hit vs. invalidation on model switch
+    calls: list[int] = []
+
+    def _counting_encoder(texts):
+        calls.append(len(texts))
+        return mock_encoder(texts, dim=6)
+
+    cache_path = tmp_path / "model_cache.npz"
+    build_or_load_review_embedding_cache(
+        reviews=reviews,
+        referenced_review_ids=["r1", "r2"],
+        cache_path=cache_path,
+        model_name="model-a",
+        encoder_fn=_counting_encoder,
+    )
+    assert len(calls) == 1
+
+    # Same model_name -> cache hit (no re-encode)
+    build_or_load_review_embedding_cache(
+        reviews=reviews,
+        referenced_review_ids=["r1", "r2"],
+        cache_path=cache_path,
+        model_name="model-a",
+        encoder_fn=_counting_encoder,
+    )
+    assert len(calls) == 1
+
+    # Different model_name -> cache miss (re-encodes and updates model_name)
+    build_or_load_review_embedding_cache(
+        reviews=reviews,
+        referenced_review_ids=["r1", "r2"],
+        cache_path=cache_path,
+        model_name="model-b",
+        encoder_fn=_counting_encoder,
+    )
+    assert len(calls) == 2
+
+    # 3. Legacy .npz without model_name key: hit for DEFAULT_MINILM_MODEL, miss for custom model
+    legacy_path = tmp_path / "legacy.npz"
+    np.savez(
+        legacy_path,
+        review_ids=np.array(["r1", "r2"], dtype=str),
+        embeddings=mock_encoder(["a", "b"], dim=6),
+    )
+    calls.clear()
+    build_or_load_review_embedding_cache(
+        reviews=reviews,
+        referenced_review_ids=["r1", "r2"],
+        cache_path=legacy_path,
+        model_name=DEFAULT_MINILM_MODEL,
+        encoder_fn=_counting_encoder,
+    )
+    assert len(calls) == 0
+
+    build_or_load_review_embedding_cache(
+        reviews=reviews,
+        referenced_review_ids=["r1", "r2"],
+        cache_path=legacy_path,
+        model_name="other-model",
+        encoder_fn=_counting_encoder,
+    )
+    assert len(calls) == 1
+
+
+def test_text_encoders_handle_all_cold_start_empty_unique_texts() -> None:
+    empty_windows = pl.DataFrame(
+        {
+            "review_id": ["r1", "r2", "r3", "r4"],
+            "prior_review_ids": pl.Series([[], [], [], []], dtype=pl.List(pl.String)),
+            "prior_tip_ids": pl.Series([[], [], [], []], dtype=pl.List(pl.String)),
+            "has_prior_text": [False, False, False, False],
+        }
+    )
+    reviews = pl.DataFrame({"review_id": ["r1"], "text": ["unused"]})
+    tips = pl.DataFrame(
+        {"tip_id": pl.Series([], dtype=pl.String), "text": pl.Series([], dtype=pl.String)}
+    )
+    y = np.array([0, 1, 0, 1], dtype=np.int32)
+    biz = np.array(["b1", "b2", "b3", "b4"])
+
+    tfidf = TfidfOOFStacker(n_splits=2)
+    tr_out = tfidf.fit_transform_oof(
+        prior_windows=empty_windows, reviews=reviews, tips=tips, y=y, business_ids=biz
+    )
+    assert np.all(np.isnan(tr_out["tfidf_oof_prob"]))
+    assert np.all(np.isnan(tr_out["tfidf_oof_logit"]))
+    va_out = tfidf.transform(prior_windows=empty_windows, reviews=reviews, tips=tips)
+    assert np.all(np.isnan(va_out["tfidf_oof_prob"]))
+    assert tfidf.extract_top_terms(top_k=5).is_empty()
+
+    svd = SkrubSVDEncoder(n_components=4)
+    svd_tr = svd.fit_transform(prior_windows=empty_windows, reviews=reviews, tips=tips)
+    assert len(svd_tr) == 4
+    for col_arr in svd_tr.values():
+        assert col_arr.shape == (4,)
+        assert np.all(col_arr == 0.0)
+    svd_va = svd.transform(prior_windows=empty_windows, reviews=reviews, tips=tips)
+    assert set(svd_va.keys()) == set(svd_tr.keys())
+
+    # Stop-words-only prior texts also fall back cleanly instead of crashing on empty vocabulary
+    stop_windows = pl.DataFrame(
+        {
+            "review_id": ["r1", "r2", "r3", "r4"],
+            "prior_review_ids": [["p1"], ["p1"], [], []],
+            "prior_tip_ids": pl.Series([[], [], [], []], dtype=pl.List(pl.String)),
+            "has_prior_text": [True, True, False, False],
+        }
+    )
+    stop_reviews = pl.DataFrame({"review_id": ["p1"], "text": ["the and of to"]})
+    tfidf_stop = TfidfOOFStacker(n_splits=2)
+    stop_tr = tfidf_stop.fit_transform_oof(
+        prior_windows=stop_windows, reviews=stop_reviews, tips=tips, y=y, business_ids=biz
+    )
+    assert np.all(np.isnan(stop_tr["tfidf_oof_prob"]))
+    assert tfidf_stop.extract_top_terms(top_k=5).is_empty()
+
+    svd_stop = SkrubSVDEncoder(n_components=4)
+    svd_stop_tr = svd_stop.fit_transform(
+        prior_windows=stop_windows, reviews=stop_reviews, tips=tips
+    )
+    assert len(svd_stop_tr) == 4
+    for col_arr in svd_stop_tr.values():
+        assert np.all(col_arr == 0.0)
+
+    # EmbeddingOOFStacker handles all-cold-start Train and mismatched-dim cold-start eval splits
+    emb_stacker = EmbeddingOOFStacker(n_splits=2)
+    no_emb_tr = emb_stacker.fit_transform_oof(
+        pooled_embeddings=np.zeros((4, 8), dtype=np.float32),
+        has_embed=np.zeros(4, dtype=bool),
+        y=y,
+        business_ids=biz,
+    )
+    assert np.all(np.isnan(no_emb_tr["minilm_oof_prob"]))
+    no_emb_va = emb_stacker.transform(
+        pooled_embeddings=np.zeros((3, 384), dtype=np.float32),
+        has_embed=np.zeros(3, dtype=bool),
+    )
+    assert np.all(np.isnan(no_emb_va["minilm_oof_prob"]))

@@ -9,8 +9,24 @@ from typing import Any
 
 import polars as pl
 
-DEFAULT_MAX_PRIOR_REVIEWS = 20
-DEFAULT_MAX_PRIOR_TIPS = 10
+from yelp_lab.constants import (
+    DEFAULT_MAX_PRIOR_REVIEWS,
+    DEFAULT_MAX_PRIOR_TIPS,
+    SPLIT_BOUNDS,
+)
+
+__all__ = [
+    "DEFAULT_MAX_PRIOR_REVIEWS",
+    "DEFAULT_MAX_PRIOR_TIPS",
+    "MODEL_TABULAR_FEATURES",
+    "PIT_DYNAMIC_MODEL_FEATURES",
+    "STATIC_BUSINESS_MODEL_FEATURES",
+    "TEXT_METADATA_FEATURES",
+    "assign_split_expr",
+    "build_point_in_time_features",
+    "build_prior_text_windows",
+    "iter_prior_text_documents",
+]
 
 # Static business structural features safe for cross-city transfer (no IDs, names,
 # raw zip codes, city/state strings, or lat/lon coordinates).
@@ -85,32 +101,31 @@ MODEL_TABULAR_FEATURES: tuple[str, ...] = (
 
 def assign_split_expr(metro_role: str) -> pl.Expr:
     """Return a Polars expression assigning chronological splits by ``review_ts`` year."""
+    if metro_role not in {"primary", "holdout"}:
+        raise ValueError(f"Unsupported metro_role: {metro_role!r}")
+
     year = pl.col("review_ts").dt.year()
-    if metro_role == "primary":
-        return (
-            pl.when(year < 2015)
-            .then(pl.lit("warmup"))
-            .when(year < 2018)
-            .then(pl.lit("train"))
-            .when(year == 2018)
-            .then(pl.lit("val"))
-            .when(year == 2019)
-            .then(pl.lit("test_a"))
-            .when(year < 2022)
-            .then(pl.lit("test_b"))
-            .otherwise(pl.lit("post_study"))
-            .alias("split")
+    windows = [w for w in SPLIT_BOUNDS.values() if w.metro_role == metro_role]
+
+    expr: pl.Expr | None = None
+    for win in windows:
+        if win.start_year is None and win.end_year_exclusive is not None:
+            cond = year < win.end_year_exclusive
+        elif win.start_year is not None and win.end_year_exclusive is not None:
+            cond = (year >= win.start_year) & (year < win.end_year_exclusive)
+        elif win.start_year is not None:
+            cond = year >= win.start_year
+        else:
+            cond = pl.lit(True)
+        expr = (
+            pl.when(cond).then(pl.lit(win.name))
+            if expr is None
+            else expr.when(cond).then(pl.lit(win.name))
         )
-    if metro_role == "holdout":
-        return (
-            pl.when(year < 2019)
-            .then(pl.lit("test_c_warmup"))
-            .when(year == 2019)
-            .then(pl.lit("test_c"))
-            .otherwise(pl.lit("post_study"))
-            .alias("split")
-        )
-    raise ValueError(f"Unsupported metro_role: {metro_role!r}")
+
+    if expr is None:
+        raise ValueError(f"No split windows configured for metro_role={metro_role!r}")
+    return expr.otherwise(pl.lit("post_study")).alias("split")
 
 
 def _build_strict_expanding_review_stats(
@@ -214,7 +229,7 @@ def _build_strict_90d_business_review_stats(reviews: pl.DataFrame) -> pl.DataFra
         .sort(["business_id", "review_ts"])
     )
 
-    rolled = (
+    return (
         grouped.rolling(
             index_column="review_ts",
             period="90d",
@@ -251,7 +266,6 @@ def _build_strict_90d_business_review_stats(reviews: pl.DataFrame) -> pl.DataFra
             ]
         )
     )
-    return rolled
 
 
 def _build_strict_event_counts(

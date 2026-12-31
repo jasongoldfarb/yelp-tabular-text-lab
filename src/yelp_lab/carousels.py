@@ -16,15 +16,26 @@ from pathlib import Path
 import matplotlib
 
 matplotlib.use("Agg")
-matplotlib.rcParams["font.family"] = "DejaVu Sans"
-matplotlib.rcParams["pdf.fonttype"] = 3
-matplotlib.rcParams["text.parse_math"] = False
 
 import matplotlib.patches as mpatches  # noqa: E402
 import matplotlib.pyplot as plt  # noqa: E402
 import numpy as np  # noqa: E402
 import polars as pl  # noqa: E402
 from matplotlib.backends.backend_pdf import PdfPages  # noqa: E402
+
+_EDITORIAL_RC_PARAMS: dict[str, object] = {
+    "font.family": "DejaVu Sans",
+    "pdf.fonttype": 3,
+    "text.parse_math": False,
+}
+
+_FOCUS_MODEL_ORDER: tuple[str, ...] = ("m3", "m2a", "m1", "m0")
+_FOCUS_MODEL_LABELS: dict[str, str] = {
+    "m3": "M3 MiniLM",
+    "m2a": "M2a TF-IDF",
+    "m1": "M1 Tabular",
+    "m0": "M0 LogReg",
+}
 
 # Unified warm-editorial layout constants (figure coordinates)
 LEFT = 0.075
@@ -229,6 +240,37 @@ def _style_chart_axes(ax: plt.Axes, *, grid_axis: str = "x") -> None:
     ax.set_axisbelow(True)
 
 
+def _select_focus_model(df: pl.DataFrame) -> str | None:
+    """Pick the highest-tier model present from ``('m3', 'm2a', 'm1', 'm0')``."""
+    if df.is_empty() or "model" not in df.columns:
+        return None
+    present = set(df["model"].unique().to_list())
+    for candidate in _FOCUS_MODEL_ORDER:
+        if candidate in present:
+            return candidate
+    return str(df["model"][0])
+
+
+def _derive_part3_metro_names(df: pl.DataFrame) -> tuple[str, str]:
+    """Infer primary and holdout display names from ``split_label`` column when present."""
+    primary_name = "Primary"
+    holdout_name = "Holdout"
+    if "split" not in df.columns or "split_label" not in df.columns:
+        return primary_name, holdout_name
+
+    test_a = df.filter(pl.col("split") == "test_a")
+    if test_a.height > 0:
+        lbl = str(test_a["split_label"][0])
+        primary_name = lbl.split(" 2019", 1)[0].strip() or primary_name
+
+    test_c = df.filter(pl.col("split") == "test_c")
+    if test_c.height > 0:
+        lbl = str(test_c["split_label"][0])
+        holdout_name = lbl.split(" 2019", 1)[0].strip() or holdout_name
+
+    return primary_name, holdout_name
+
+
 def _save_pdf_and_previews(
     figs: list[plt.Figure],
     out_pdf: Path,
@@ -263,8 +305,8 @@ def _render_part1_slide1(
     total_gb = sum(float(r["file_size_mb"]) for r in raw_by_table.values()) / 1024.0
 
     metros = split_summary["metro"].unique(maintain_order=True).to_list()
-    primary_name = str(metros[0]) if metros else "Philadelphia"
-    holdout_name = str(metros[1]) if len(metros) > 1 else "Tampa"
+    primary_name = str(metros[0]) if metros else "Primary"
+    holdout_name = str(metros[1]) if len(metros) > 1 else "Holdout"
     phl_total = int(split_summary.filter(pl.col("metro") == primary_name)["n_reviews"].sum())
     tpa_total = (
         int(split_summary.filter(pl.col("metro") == holdout_name)["n_reviews"].sum())
@@ -491,7 +533,7 @@ def _render_part1_slide1(
         ax.annotate(
             "",
             xy=(out_x - 0.006, target_y),
-            xytext=(wall_x + 0.008, target_y if target_y != 0.448 else 0.448),
+            xytext=(wall_x + 0.008, target_y),
             arrowprops={"arrowstyle": "->", "color": PRIMARY_BLUE, "lw": 1.3},
             zorder=2,
         )
@@ -510,9 +552,10 @@ def _render_part1_slide1(
         linewidth=1.0,
         radius=0.012,
     )
+    primary_short = "Philly" if primary_name == "Philadelphia" else primary_name
     segments = [
         (0.18, "Warm-up\n< 2015", BG_CARD, INK_MUTED),
-        (0.24, "Train (Philly)\n2015-2017", PRIMARY_BLUE, "#FFFFFF"),
+        (0.24, f"Train ({primary_short})\n2015-2017", PRIMARY_BLUE, "#FFFFFF"),
         (0.12, "Val\n2018", "#507B9B", "#FFFFFF"),
         (0.13, "Test A\n2019", "#749AB4", "#FFFFFF"),
         (0.16, "Test B (COVID)\n2020-2021", ACCENT_TERRA, "#FFFFFF"),
@@ -585,7 +628,7 @@ def _render_part1_slide2(
 ) -> plt.Figure:
     """Slide 2: Base-rate drift, two-sided cold start, and missing price tier."""
     metros = yearly_df["metro"].unique(maintain_order=True).to_list()
-    primary_name = str(metros[0]) if metros else "Philadelphia"
+    primary_name = str(metros[0]) if metros else "Primary"
     holdout_name = str(metros[1]) if len(metros) > 1 else None
 
     fig, ax = _init_editorial_slide(
@@ -595,7 +638,7 @@ def _render_part1_slide2(
         subtitle=f"Three real-data patterns in {primary_name} that shape every downstream test",
     )
 
-    # Top chart card: Yearly negative rate (2015-2021) + Philly volume bars
+    # Top chart card: Yearly negative rate (2015-2021) + primary metro volume bars
     _add_card(ax, LEFT, 0.545, CONTENT_W, 0.255, facecolor=BG_CARD, edgecolor=BORDER_GRID)
     ax.text(
         LEFT + 0.024,
@@ -855,11 +898,12 @@ def build_part1_carousel(
     cold_2x2 = pl.read_csv(p1 / "cold_start_2x2_matrix.csv")
     cat_price = pl.read_csv(p1 / "category_and_price_breakdown.csv")
 
-    figs = [
-        _render_part1_slide1(raw_profile, split_summary, snapshot_div),
-        _render_part1_slide2(yearly_df, cold_2x2, cat_price),
-    ]
-    return _save_pdf_and_previews(figs, out_pdf, preview_dir, "part1")
+    with plt.rc_context(_EDITORIAL_RC_PARAMS):
+        figs = [
+            _render_part1_slide1(raw_profile, split_summary, snapshot_div),
+            _render_part1_slide2(yearly_df, cold_2x2, cat_price),
+        ]
+        return _save_pdf_and_previews(figs, out_pdf, preview_dir, "part1")
 
 
 # ---------------------------------------------------------------------------
@@ -867,7 +911,10 @@ def build_part1_carousel(
 # ---------------------------------------------------------------------------
 
 
-def _render_part2_slide1(metrics_df: pl.DataFrame) -> plt.Figure:
+def _render_part2_slide1(
+    metrics_df: pl.DataFrame,
+    primary_name: str | None = None,
+) -> plt.Figure:
     """Slide 1: 4-tier text ladder comparing PR-AUC, ECE, Top-10% & runtime."""
     test_df = metrics_df.filter(pl.col("split") == "test_a")
     if test_df.height == 0:
@@ -875,13 +922,14 @@ def _render_part2_slide1(metrics_df: pl.DataFrame) -> plt.Figure:
 
     n_rows = int(test_df["n_rows"][0]) if test_df.height > 0 else 0
     base_rate = float(test_df["base_rate"][0]) * 100 if test_df.height > 0 else 0.0
+    metro_prefix = f"{primary_name} " if primary_name else "In-metro "
 
     fig, ax = _init_editorial_slide(
         title="Text vs. Tabular LightGBM",
         eyebrow="Yelp Tabular + Text Lab  ·  Part 2 of 3",
         page_label="01 / 02",
         subtitle=(
-            f"Philadelphia 2019 holdout ({_fmt_count(n_rows)} reviews, {base_rate:.1f}% negative)"
+            f"{metro_prefix}2019 holdout ({_fmt_count(n_rows)} reviews, {base_rate:.1f}% negative)"
         ),
     )
 
@@ -931,8 +979,9 @@ def _render_part2_slide1(metrics_df: pl.DataFrame) -> plt.Figure:
     ax_bar.axvline(m1_pr, color=INK_DARK, linewidth=1.0, linestyle=(0, (3, 2)), zorder=4)
     ax_bar.set_yticks(y_idx)
     ax_bar.set_yticklabels(lbls, fontsize=8.3, color=INK_DARK)
-    lo = max(0.0, min(vals) - 0.012)
-    hi = max(vals) + 0.014
+    val_span = max(vals) - min(vals) if vals else 0.0
+    lo = max(0.0, min(vals) - max(0.012, val_span * 0.08))
+    hi = max(vals) + max(0.014, val_span * 0.32)
     ax_bar.set_xlim(lo, hi)
     ax_bar.tick_params(axis="x", labelsize=7.8)
     for yi, m, val in zip(y_idx, present, vals, strict=True):
@@ -1100,21 +1149,36 @@ def _render_part2_slide1(metrics_df: pl.DataFrame) -> plt.Figure:
         )
     _add_callout_card(ax, heading=p2s1_heading, body=p2s1_body)
 
+    train_label = f"{primary_name} 2015-2017" if primary_name else "Primary 2015-2017"
+    test_a_label = f"{primary_name} 2019" if primary_name else "2019 holdout"
     _add_footer(
         ax,
-        "Train: Philadelphia 2015-2017 · Early stop: 2018 · Test A: Philadelphia 2019.\n"
+        f"Train: {train_label} · Early stop: 2018 · Test A: {test_a_label}.\n"
         "M2a & M3 use 5-fold GroupKFold(by=business_id) OOF stacking to prevent memorization.",
     )
     return fig
 
 
 def _render_part2_slide2(boot_df: pl.DataFrame, importance_df: pl.DataFrame) -> plt.Figure:
-    """Slide 2: 5,000 business-clustered bootstrap CIs & M3 LightGBM split gain share."""
+    """Slide 2: 5,000 business-clustered bootstrap CIs & LightGBM split gain share."""
+    target_model = "m3"
+    imp_sub = importance_df.filter(pl.col("model") == "m3")
+    if imp_sub.height == 0:
+        for fallback in ("m2a", "m1"):
+            cand = importance_df.filter(pl.col("model") == fallback)
+            if cand.height > 0:
+                imp_sub = cand
+                target_model = fallback
+                break
+    model_title = {"m3": "M3", "m2a": "M2a", "m1": "M1"}.get(target_model, target_model.upper())
+
     fig, ax = _init_editorial_slide(
         title="Bootstrap Lift & Feature Gain",
         eyebrow="Yelp Tabular + Text Lab  ·  Part 2 of 3",
         page_label="02 / 02",
-        subtitle="5,000 business-clustered draws vs. M1 plus LightGBM split gain share (M3)",
+        subtitle=(
+            f"5,000 business-clustered draws vs. M1 plus LightGBM split gain share ({model_title})"
+        ),
     )
 
     # Top card: Paired/clustered bootstrap 95% CIs (Delta PR-AUC vs M1)
@@ -1153,20 +1217,24 @@ def _render_part2_slide2(boot_df: pl.DataFrame, importance_df: pl.DataFrame) -> 
     ax_ci.axvline(0.0, color=INK_DARK, linewidth=1.1, linestyle=(0, (3, 2)), zorder=2)
     y_idx = np.arange(len(present))
     all_x: list[float] = [0.0]
+    for c in present:
+        r = by_c[c]
+        all_x.extend([float(r["ci95_low"]), float(r["ci95_high"])])
+    span = max(all_x) - min(all_x) or 0.01
+    label_pad = max(0.00025, span * 0.025)
     for yi, c in enumerate(present):
         r = by_c[c]
         pt = float(r["delta_point"])
         lo = float(r["ci95_low"])
         hi = float(r["ci95_high"])
         pv = float(r["p_two_sided"])
-        all_x.extend([lo, hi])
         sig = (lo > 0) or (hi < 0)
         clr = ACCENT_TERRA if c == "m3" else (PRIMARY_BLUE if sig else NEUTRAL_GRAY)
         ax_ci.plot([lo, hi], [yi, yi], color=clr, linewidth=2.6, solid_capstyle="round", zorder=3)
         ax_ci.scatter([pt], [yi], color=clr, s=55, zorder=4)
         p_txt = "p<0.001" if pv < 0.001 else f"p={pv:.3f}"
         ax_ci.text(
-            hi + 0.00025,
+            hi + label_pad,
             yi,
             f"{pt:+.4f} ({p_txt})",
             fontsize=7.3,
@@ -1176,24 +1244,12 @@ def _render_part2_slide2(boot_df: pl.DataFrame, importance_df: pl.DataFrame) -> 
         )
     ax_ci.set_yticks(y_idx)
     ax_ci.set_yticklabels([cand_labels.get(c, c) for c in present], fontsize=8.3, color=INK_DARK)
-    span = max(all_x) - min(all_x)
     ax_ci.set_xlim(min(all_x) - span * 0.10, max(all_x) + span * 0.42)
     ax_ci.set_xlabel("Delta PR-AUC vs. M1 (zero = no improvement)", fontsize=7.9, color=INK_MUTED)
     ax_ci.spines["bottom"].set_visible(False)
 
     # Bottom card: LightGBM Split Gain Share (Tabular History vs. Text Signal)
     _add_card(ax, LEFT, 0.285, CONTENT_W, 0.238, facecolor=BG_CARD, edgecolor=BORDER_GRID)
-    target_model = "m3"
-    imp_sub = importance_df.filter(pl.col("model") == "m3")
-    if imp_sub.height == 0:
-        for fallback in ("m2a", "m1"):
-            cand = importance_df.filter(pl.col("model") == fallback)
-            if cand.height > 0:
-                imp_sub = cand
-                target_model = fallback
-                break
-
-    model_title = target_model.upper()
     ax.text(
         LEFT + 0.024,
         0.502,
@@ -1301,11 +1357,19 @@ def build_part2_carousel(
     boot_df = pl.read_csv(p2 / "paired_bootstrap_deltas.csv")
     importance_df = pl.read_csv(p2 / "ablation_feature_importance.csv")
 
-    figs = [
-        _render_part2_slide1(metrics_df),
-        _render_part2_slide2(boot_df, importance_df),
-    ]
-    return _save_pdf_and_previews(figs, out_pdf, preview_dir, "part2")
+    primary_name: str | None = None
+    split_summary_path = results_dir / "part1" / "split_summary.csv"
+    if split_summary_path.exists():
+        split_df = pl.read_csv(split_summary_path)
+        if "metro" in split_df.columns and split_df.height > 0:
+            primary_name = str(split_df["metro"][0])
+
+    with plt.rc_context(_EDITORIAL_RC_PARAMS):
+        figs = [
+            _render_part2_slide1(metrics_df, primary_name=primary_name),
+            _render_part2_slide2(boot_df, importance_df),
+        ]
+        return _save_pdf_and_previews(figs, out_pdf, preview_dir, "part2")
 
 
 # ---------------------------------------------------------------------------
@@ -1314,18 +1378,22 @@ def build_part2_carousel(
 
 
 def _render_part3_slide1(metrics_df: pl.DataFrame, boot_df: pl.DataFrame) -> plt.Figure:
-    """Slide 1: 3-axis generalization (ROC-AUC / PR-AUC & ECE calibration drift)."""
+    """Slide 1: 3-axis generalization (PR-AUC & ECE calibration drift)."""
+    primary_name, holdout_name = _derive_part3_metro_names(metrics_df)
     fig, ax = _init_editorial_slide(
         title="Zero-Retrain Stress Test",
         eyebrow="Yelp Tabular + Text Lab  ·  Part 3 of 3",
         page_label="01 / 02",
-        subtitle="Exact Philly 2015-2017 models scored on COVID 2020-21 and unseen Tampa 2019",
+        subtitle=(
+            f"Exact {primary_name} 2015-2017 models scored on 2020-21 shift "
+            f"and unseen {holdout_name} 2019"
+        ),
     )
 
     splits = [
-        ("test_a", "Philly 2019\n(Baseline)"),
+        ("test_a", f"{primary_name} 2019\n(Baseline)"),
         ("test_b", "COVID 2020-21\n(Time Shift)"),
-        ("test_c", "Tampa 2019\n(Unseen City)"),
+        ("test_c", f"{holdout_name} 2019\n(Unseen City)"),
     ]
     present_splits = [
         (s, lbl) for s, lbl in splits if metrics_df.filter(pl.col("split") == s).height > 0
@@ -1336,9 +1404,24 @@ def _render_part3_slide1(metrics_df: pl.DataFrame, boot_df: pl.DataFrame) -> plt
     # Helper to fetch metric
     def _val(split_k: str, model_k: str, col: str) -> float:
         sub = metrics_df.filter((pl.col("split") == split_k) & (pl.col("model") == model_k))
-        return float(sub[col][0]) if sub.height > 0 else float("nan")
+        if sub.height == 0 or sub[col][0] is None:
+            return float("nan")
+        return float(sub[col][0])
 
-    # Top card: ROC-AUC & PR-AUC across 3 holdouts
+    present_models = set(metrics_df["model"].unique().to_list())
+    bar_models = [
+        (m, lbl, clr)
+        for m, lbl, clr in [
+            ("m1", "M1: Tabular (No Text)", NEUTRAL_GRAY),
+            ("m2a", "M2a: + TF-IDF OOF", PRIMARY_BLUE),
+            ("m3", "M3: + MiniLM OOF", ACCENT_TERRA),
+        ]
+        if m in present_models
+    ]
+    if not bar_models:
+        bar_models = [("m1", "M1: Tabular (No Text)", NEUTRAL_GRAY)]
+
+    # Top card: PR-AUC across 3 holdouts
     _add_card(ax, LEFT, 0.548, CONTENT_W, 0.252, facecolor=BG_CARD, edgecolor=BORDER_GRID)
     ax.text(
         LEFT + 0.024,
@@ -1350,20 +1433,17 @@ def _render_part3_slide1(metrics_df: pl.DataFrame, boot_df: pl.DataFrame) -> plt
         va="center",
     )
 
-    ax_roc = fig.add_axes([LEFT + 0.068, 0.585, CONTENT_W - 0.100, 0.165])
-    _style_chart_axes(ax_roc, grid_axis="y")
+    ax_pr = fig.add_axes([LEFT + 0.068, 0.585, CONTENT_W - 0.100, 0.165])
+    _style_chart_axes(ax_pr, grid_axis="y")
     x = np.arange(len(present_splits))
     w = 0.23
-    for offset, m, lbl, clr in [
-        (-w, "m1", "M1: Tabular (No Text)", NEUTRAL_GRAY),
-        (0.0, "m2a", "M2a: + TF-IDF OOF", PRIMARY_BLUE),
-        (w, "m3", "M3: + MiniLM OOF", ACCENT_TERRA),
-    ]:
+    offsets = np.linspace(-w, w, len(bar_models)) if len(bar_models) > 1 else np.array([0.0])
+    for offset, (m, lbl, clr) in zip(offsets, bar_models, strict=True):
         vals = [_val(s, m, "pr_auc") for s, _ in present_splits]
-        ax_roc.bar(x + offset, vals, width=w * 0.90, color=clr, label=lbl, zorder=3)
+        ax_pr.bar(x + offset, vals, width=w * 0.90, color=clr, label=lbl, zorder=3)
         for xi, v in zip(x + offset, vals, strict=True):
             if np.isfinite(v):
-                ax_roc.text(
+                ax_pr.text(
                     xi,
                     v + 0.0025,
                     f"{v:.4f}",
@@ -1377,16 +1457,18 @@ def _render_part3_slide1(metrics_df: pl.DataFrame, boot_df: pl.DataFrame) -> plt
     valid_vals = [
         _val(s, m, "pr_auc")
         for s, _ in present_splits
-        for m in ("m1", "m2a", "m3")
+        for m, _, _ in bar_models
         if np.isfinite(_val(s, m, "pr_auc"))
     ]
-    lo = (min(valid_vals) - 0.018) if valid_vals else 0.55
-    hi = (max(valid_vals) + 0.018) if valid_vals else 0.68
-    ax_roc.set_ylim(lo, hi)
-    ax_roc.set_xticks(x)
-    ax_roc.set_xticklabels([lbl for _, lbl in present_splits], fontsize=8.4, color=INK_DARK)
-    ax_roc.set_ylabel("PR-AUC", fontsize=8.2, color=INK_DARK)
-    ax_roc.legend(loc="upper left", frameon=False, fontsize=7.6, ncol=3, handlelength=1.4)
+    lo = max(0.0, min(valid_vals) - 0.018) if valid_vals else 0.55
+    hi = min(1.05, max(valid_vals) + 0.018) if valid_vals else 0.68
+    ax_pr.set_ylim(lo, hi)
+    ax_pr.set_xticks(x)
+    ax_pr.set_xticklabels([lbl for _, lbl in present_splits], fontsize=8.4, color=INK_DARK)
+    ax_pr.set_ylabel("PR-AUC", fontsize=8.2, color=INK_DARK)
+    ax_pr.legend(
+        loc="upper left", frameon=False, fontsize=7.6, ncol=len(bar_models), handlelength=1.4
+    )
 
     # Bottom card: ECE Calibration error (lower is better)
     _add_card(ax, LEFT, 0.285, CONTENT_W, 0.240, facecolor=BG_CARD, edgecolor=BORDER_GRID)
@@ -1402,11 +1484,7 @@ def _render_part3_slide1(metrics_df: pl.DataFrame, boot_df: pl.DataFrame) -> plt
 
     ax_ece = fig.add_axes([LEFT + 0.086, 0.322, CONTENT_W - 0.114, 0.155])
     _style_chart_axes(ax_ece, grid_axis="y")
-    for offset, m, lbl, clr in [
-        (-w, "m1", "M1: Tabular (No Text)", NEUTRAL_GRAY),
-        (0.0, "m2a", "M2a: + TF-IDF OOF", PRIMARY_BLUE),
-        (w, "m3", "M3: + MiniLM OOF", ACCENT_TERRA),
-    ]:
+    for offset, (m, lbl, clr) in zip(offsets, bar_models, strict=True):
         vals = [_val(s, m, "ece_10bin") for s, _ in present_splits]
         ax_ece.bar(x + offset, vals, width=w * 0.90, color=clr, label=lbl, zorder=3)
         for xi, v in zip(x + offset, vals, strict=True):
@@ -1424,14 +1502,16 @@ def _render_part3_slide1(metrics_df: pl.DataFrame, boot_df: pl.DataFrame) -> plt
     ece_vals = [
         _val(s, m, "ece_10bin")
         for s, _ in present_splits
-        for m in ("m1", "m2a", "m3")
+        for m, _, _ in bar_models
         if np.isfinite(_val(s, m, "ece_10bin"))
     ]
     ax_ece.set_ylim(0, (max(ece_vals) * 1.32) if ece_vals else 0.02)
     ax_ece.set_xticks(x)
     ax_ece.set_xticklabels([lbl for _, lbl in present_splits], fontsize=8.4, color=INK_DARK)
     ax_ece.set_ylabel("ECE (lower = better)", fontsize=8.0, color=INK_DARK)
-    ax_ece.legend(loc="upper left", frameon=False, fontsize=7.6, ncol=3, handlelength=1.4)
+    ax_ece.legend(
+        loc="upper left", frameon=False, fontsize=7.6, ncol=len(bar_models), handlelength=1.4
+    )
 
     # Pull key bootstrap p-value note if available
     t_b = boot_df.filter(
@@ -1448,8 +1528,16 @@ def _render_part3_slide1(metrics_df: pl.DataFrame, boot_df: pl.DataFrame) -> plt
         & (pl.col("bootstrap_type") == "business_clustered")
         & (pl.col("metric") == "delta_pr_auc")
     )
-    tb_note = f"p={float(t_b['p_two_sided'][0]):.3f}" if t_b.height > 0 else "n/a"
-    tc_note = f"p={float(t_c_tf['p_two_sided'][0]):.3f}" if t_c_tf.height > 0 else "n/a"
+    tb_note = (
+        f"p={float(t_b['p_two_sided'][0]):.3f}"
+        if t_b.height > 0 and t_b["p_two_sided"][0] is not None
+        else "n/a"
+    )
+    tc_note = (
+        f"p={float(t_c_tf['p_two_sided'][0]):.3f}"
+        if t_c_tf.height > 0 and t_c_tf["p_two_sided"][0] is not None
+        else "n/a"
+    )
     m1_ea = _val("test_a", "m1", "ece_10bin")
     m1_eb = _val("test_b", "m1", "ece_10bin")
     m1_ec = _val("test_c", "m1", "ece_10bin")
@@ -1475,26 +1563,79 @@ def _render_part3_slide1(metrics_df: pl.DataFrame, boot_df: pl.DataFrame) -> plt
     _add_footer(
         ax,
         "Source: Frozen Part 3 CSVs (results/part3/). 5,000 business-clustered bootstrap draws.\n"
-        "All models trained strictly on Philadelphia 2015-2017; zero retraining on Test B or C.",
+        f"All models trained strictly on {primary_name} 2015-2017; zero retraining on Test B or C.",
     )
     return fig
 
 
-def _render_part3_slide2(triage_df: pl.DataFrame, slices_df: pl.DataFrame) -> plt.Figure:
+def _render_part3_slide2(
+    triage_df: pl.DataFrame,
+    slices_df: pl.DataFrame,
+    metrics_df: pl.DataFrame | None = None,
+) -> plt.Figure:
     """Slide 2: Top-k% operational triage curves & two-sided cold-start slices."""
+    label_source = metrics_df if metrics_df is not None else triage_df
+    primary_name, holdout_name = _derive_part3_metro_names(label_source)
+
+    triage_model = _select_focus_model(triage_df) or "m1"
+    slice_model = _select_focus_model(slices_df) or triage_model
+    triage_label = _FOCUS_MODEL_LABELS.get(triage_model, triage_model.upper())
+    slice_label = _FOCUS_MODEL_LABELS.get(slice_model, slice_model.upper())
+
+    # Dynamically compute per-split base rates from metrics_df (or frac==1.0 triage fallback)
+    base_rates: dict[str, float] = {}
+    for sp in ("test_a", "test_b", "test_c"):
+        if metrics_df is not None and "base_rate" in metrics_df.columns:
+            m_sub = metrics_df.filter(pl.col("split") == sp)
+            if m_sub.height > 0 and m_sub["base_rate"][0] is not None:
+                base_rates[sp] = float(m_sub["base_rate"][0]) * 100.0
+                continue
+        t_full = triage_df.filter(
+            (pl.col("split") == sp)
+            & (pl.col("model") == triage_model)
+            & ((pl.col("frac") - 1.0).abs() < 1e-6)
+        )
+        if t_full.height > 0:
+            base_rates[sp] = float(t_full["precision"][0]) * 100.0
+
+    # Dynamically summarize top-10% lift across present splits for subtitle
+    lifts_10: list[float] = []
+    for sp in ("test_a", "test_b", "test_c"):
+        p10 = triage_df.filter(
+            (pl.col("split") == sp)
+            & (pl.col("model") == triage_model)
+            & ((pl.col("frac") - 0.10).abs() < 0.005)
+        )
+        if p10.height > 0 and p10["lift"][0] is not None:
+            lifts_10.append(float(p10["lift"][0]))
+    if lifts_10:
+        lo_l, hi_l = min(lifts_10), max(lifts_10)
+        if hi_l - lo_l < 0.35:
+            subtitle = (
+                f"Top-10% precision held near {float(np.mean(lifts_10)):.1f}x base rate; "
+                "zero history on both sides dropped"
+            )
+        else:
+            subtitle = (
+                f"Top-10% lift ranged {lo_l:.1f}x-{hi_l:.1f}x base rate; "
+                "zero history on both sides dropped"
+            )
+    else:
+        subtitle = "Top-k% triage precision across holdouts and two-sided cold-start slices"
+
     fig, ax = _init_editorial_slide(
         title="Triage Curves & Cold-Start Edges",
         eyebrow="Yelp Tabular + Text Lab  ·  Part 3 of 3",
         page_label="02 / 02",
-        subtitle="Top-10% precision held near ~3x base rate; zero history on both sides dropped",
+        subtitle=subtitle,
     )
 
-    # Top card: Top-k% precision curve for M3 across all 3 holdouts
+    # Top card: Top-k% precision curve for the selected focus model across holdouts
     _add_card(ax, LEFT, 0.548, CONTENT_W, 0.252, facecolor=BG_CARD, edgecolor=BORDER_GRID)
     ax.text(
         LEFT + 0.024,
         0.779,
-        "1. M3 MiniLM Precision by Review Capacity Flagged (%)",
+        f"1. {triage_label} Precision by Review Capacity Flagged (%)",
         fontsize=10.2,
         fontweight="bold",
         color=INK_DARK,
@@ -1503,18 +1644,27 @@ def _render_part3_slide2(triage_df: pl.DataFrame, slices_df: pl.DataFrame) -> pl
     ax_tr = fig.add_axes([LEFT + 0.068, 0.585, CONTENT_W - 0.100, 0.165])
     _style_chart_axes(ax_tr, grid_axis="y")
 
+    split_display = {
+        "test_a": f"{primary_name} 2019",
+        "test_b": "COVID 2020-21",
+        "test_c": f"{holdout_name} 2019",
+    }
     curve_specs = [
-        ("test_a", "Philly 2019 (21.6% base)", PRIMARY_BLUE, "o", "-"),
-        ("test_b", "COVID 2020-21 (23.2% base)", ACCENT_TERRA, "s", "-"),
-        ("test_c", "Tampa 2019 (24.8% base)", INK_DARK, "^", (0, (4, 2))),
+        ("test_a", PRIMARY_BLUE, "o", "-"),
+        ("test_b", ACCENT_TERRA, "s", "-"),
+        ("test_c", INK_DARK, "^", (0, (4, 2))),
     ]
-    for sp, lbl, clr, mk, ls in curve_specs:
-        sub = triage_df.filter((pl.col("split") == sp) & (pl.col("model") == "m3")).sort("frac")
-        if sub.height == 0:
-            sub = triage_df.filter(pl.col("split") == sp).sort("frac")
+    all_tr_y: list[float] = []
+    for sp, clr, mk, ls in curve_specs:
+        sub = triage_df.filter((pl.col("split") == sp) & (pl.col("model") == triage_model)).sort(
+            "frac"
+        )
         if sub.height > 0:
+            br_str = f" ({base_rates[sp]:.1f}% base)" if sp in base_rates else ""
+            lbl = f"{split_display[sp]}{br_str}"
             xs = [float(f) * 100 for f in sub["frac"].to_list()]
             ys = [float(p) * 100 for p in sub["precision"].to_list()]
+            all_tr_y.extend(ys)
             ax_tr.plot(
                 xs,
                 ys,
@@ -1551,18 +1701,20 @@ def _render_part3_slide2(triage_df: pl.DataFrame, slices_df: pl.DataFrame) -> pl
                         ha="center",
                     )
     ax_tr.axvline(10.0, color=NEUTRAL_GRAY, linewidth=1.1, linestyle=(0, (3, 2)), zorder=1)
-    ax_tr.text(10.4, 92, "Top-10% triage", fontsize=7.0, color=INK_MUTED, va="top")
+    y_lo = min(20.0, max(0.0, min(all_tr_y) - 5.0)) if all_tr_y else 20.0
+    y_hi = max(96.0, min(105.0, max(all_tr_y) + 8.0)) if all_tr_y else 96.0
+    ax_tr.set_ylim(y_lo, y_hi)
+    ax_tr.text(10.4, y_hi - 4.0, "Top-10% triage", fontsize=7.0, color=INK_MUTED, va="top")
     ax_tr.set_xlabel("Share of incoming reviews flagged (%)", fontsize=8.0, color=INK_MUTED)
     ax_tr.set_ylabel("Precision (%)", fontsize=8.0, color=INK_DARK)
-    ax_tr.set_ylim(20, 96)
     ax_tr.legend(loc="upper right", frameon=False, fontsize=7.2)
 
-    # Bottom card: Two-sided cold-start AUC (M3 across 3 holdouts)
+    # Bottom card: Two-sided cold-start AUC (focus model across holdouts)
     _add_card(ax, LEFT, 0.285, CONTENT_W, 0.240, facecolor=BG_CARD, edgecolor=BORDER_GRID)
     ax.text(
         LEFT + 0.024,
         0.504,
-        "2. ROC-AUC by History Availability (M3 MiniLM)",
+        f"2. ROC-AUC by History Availability ({slice_label})",
         fontsize=10.2,
         fontweight="bold",
         color=INK_DARK,
@@ -1581,16 +1733,21 @@ def _render_part3_slide2(triage_df: pl.DataFrame, slices_df: pl.DataFrame) -> pl
     available_splits = [
         (s, lbl, clr)
         for s, lbl, clr in [
-            ("test_a", "Philly 2019", PRIMARY_BLUE),
+            ("test_a", f"{primary_name} 2019", PRIMARY_BLUE),
             ("test_b", "COVID 20-21", ACCENT_TERRA),
-            ("test_c", "Tampa 2019", NEUTRAL_GRAY),
+            ("test_c", f"{holdout_name} 2019", NEUTRAL_GRAY),
         ]
-        if slices_df.filter(pl.col("split") == s).height > 0
+        if slices_df.filter((pl.col("split") == s) & (pl.col("model") == slice_model)).height > 0
     ]
     if available_splits:
         y_base = np.arange(len(slice_defs))
         bar_h = 0.24
-        offsets = np.linspace(-bar_h, bar_h, len(available_splits))
+        offsets = (
+            np.linspace(-bar_h, bar_h, len(available_splits))
+            if len(available_splits) > 1
+            else np.array([0.0])
+        )
+        all_aucs: list[float] = []
         for off, (sp, lbl, clr) in zip(offsets, available_splits, strict=True):
             vals: list[float] = []
             for bb, us, _ in slice_defs:
@@ -1598,27 +1755,26 @@ def _render_part3_slide2(triage_df: pl.DataFrame, slices_df: pl.DataFrame) -> pl
                     (pl.col("split") == sp)
                     & (pl.col("biz_history_bucket") == bb)
                     & (pl.col("user_segment") == us)
-                    & (pl.col("model") == "m3")
+                    & (pl.col("model") == slice_model)
                 )
-                if sub.height == 0:
-                    sub = slices_df.filter(
-                        (pl.col("split") == sp)
-                        & (pl.col("biz_history_bucket") == bb)
-                        & (pl.col("user_segment") == us)
-                    )
                 raw_auc = sub["roc_auc"][0] if sub.height > 0 else None
-                vals.append(float(raw_auc) if raw_auc is not None else 0.0)
+                val = float(raw_auc) if raw_auc is not None and np.isfinite(float(raw_auc)) else 0.0
+                if val > 0.0:
+                    all_aucs.append(val)
+                vals.append(val)
             ax_cs.barh(y_base + off, vals, height=bar_h * 0.90, color=clr, label=lbl, zorder=3)
         ax_cs.set_yticks(y_base)
         ax_cs.set_yticklabels([d[2] for d in slice_defs], fontsize=7.6, color=INK_DARK)
-        ax_cs.set_xlim(0.55, 0.90)
+        x_lo = min(0.55, max(0.0, min(all_aucs) - 0.05)) if all_aucs else 0.55
+        x_hi = max(0.90, min(1.02, max(all_aucs) + 0.05)) if all_aucs else 0.90
+        ax_cs.set_xlim(x_lo, x_hi)
         ax_cs.set_xlabel("ROC-AUC (higher = better ranking)", fontsize=7.8, color=INK_MUTED)
         ax_cs.legend(
             loc="lower left",
             bbox_to_anchor=(0.0, 1.02),
             frameon=False,
             fontsize=7.2,
-            ncol=3,
+            ncol=len(available_splits),
             handlelength=1.4,
         )
         ax_cs.spines["bottom"].set_visible(False)
@@ -1653,8 +1809,9 @@ def build_part3_carousel(
     triage_df = pl.read_csv(p3 / "triage_curves_part3.csv")
     slices_df = pl.read_csv(p3 / "cold_start_slices_part3.csv")
 
-    figs = [
-        _render_part3_slide1(metrics_df, boot_df),
-        _render_part3_slide2(triage_df, slices_df),
-    ]
-    return _save_pdf_and_previews(figs, out_pdf, preview_dir, "part3")
+    with plt.rc_context(_EDITORIAL_RC_PARAMS):
+        figs = [
+            _render_part3_slide1(metrics_df, boot_df),
+            _render_part3_slide2(triage_df, slices_df, metrics_df=metrics_df),
+        ]
+        return _save_pdf_and_previews(figs, out_pdf, preview_dir, "part3")

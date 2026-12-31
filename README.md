@@ -91,11 +91,17 @@ uv run yelp-lab build \
   --holdout-metro "Tampa, FL"
 
 # 2. Export Part 1 local EDA CSVs (to gitignored results/part1/)
-uv run yelp-lab eda
+#    (--metro / --holdout-metro may also be omitted to auto-resolve from data/local/manifest.json)
+uv run yelp-lab eda \
+  --metro "Philadelphia, PA" \
+  --holdout-metro "Tampa, FL"
 
 # 3. Train M0-M3+ on primary Train and score Val / Test A / Test B / Test C
 #    (omit --with-embeddings to skip local MiniLM encoding)
-uv run yelp-lab benchmark --with-embeddings
+uv run yelp-lab benchmark \
+  --metro "Philadelphia, PA" \
+  --holdout-metro "Tampa, FL" \
+  --with-embeddings
 
 # 4. Run Part 2 & Part 3 evaluation (5,000 paired + business-clustered bootstraps)
 uv run yelp-lab evaluate --part 2 --eval-only
@@ -117,6 +123,9 @@ uv run yelp-lab build \
   --out-dir data/local \
   --metro "Philadelphia, PA" \
   --holdout-metro "Nashville, TN"
+
+uv run yelp-lab eda --metro "Philadelphia, PA" --holdout-metro "Nashville, TN"
+uv run yelp-lab benchmark --metro "Philadelphia, PA" --holdout-metro "Nashville, TN" --with-embeddings
 ```
 
 ---
@@ -125,7 +134,7 @@ uv run yelp-lab build \
 
 ```text
 yelp-tabular-text-lab/
-├── .github/workflows/ci.yml   # Lint, format & 37 synthetic tests on Python 3.10 & 3.12
+├── .github/workflows/ci.yml   # Lint, format & synthetic test suite on Python 3.10 & 3.12
 ├── docs/
 │   ├── methods_and_tradeoffs.md # Feature families, text ladder pros/cons & guardrails
 │   └── plan.md                  # Architecture & verification specification
