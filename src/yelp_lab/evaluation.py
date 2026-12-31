@@ -10,9 +10,15 @@ import numpy as np
 import polars as pl
 from joblib import Parallel, delayed
 from scipy.stats import rankdata
-from sklearn.metrics import average_precision_score, brier_score_loss, roc_auc_score
+from sklearn.metrics import (
+    average_precision_score,
+    brier_score_loss,
+    precision_recall_curve,
+    roc_auc_score,
+)
 
 from yelp_lab.benchmark import MODEL_DISPLAY_NAMES
+from yelp_lab.constants import DEFAULT_HOLDOUT_METRO, DEFAULT_PRIMARY_METRO
 
 MODEL_ORDER: tuple[str, ...] = ("m0", "m1", "m1_plus", "m2a", "m2b", "m3", "m3_plus")
 DEFAULT_COMPARISONS: tuple[tuple[str, str], ...] = (
@@ -29,12 +35,141 @@ PART3_BOOTSTRAP_COMPARISONS: tuple[tuple[str, str], ...] = (
     ("m3_plus", "m1"),
     ("m3", "m2a"),
 )
-PART3_SPLIT_LABELS: dict[str, str] = {
-    "test_a": "Philly 2019 (Test A)",
-    "test_b": "Philly 2020-21 COVID (Test B)",
-    "test_c": "Tampa 2019 Holdout (Test C)",
-}
 PART3_TRIAGE_FRACS: tuple[float, ...] = (0.01, 0.02, 0.05, 0.10, 0.15, 0.20, 0.30, 0.50, 1.00)
+
+
+def _round_or_none(val: float, digits: int) -> float | None:
+    """Round finite floats to ``digits`` decimal places; map NaN/inf to ``None``."""
+    return round(float(val), digits) if np.isfinite(val) else None
+
+
+def _build_part3_split_labels(pred_dir: Path) -> dict[str, str]:
+    """Derive human-readable Part 3 split labels from ``runtime_and_manifest.json`` when present."""
+    manifest_path = pred_dir / "runtime_and_manifest.json"
+    manifest = (
+        json.loads(manifest_path.read_text(encoding="utf-8")) if manifest_path.exists() else {}
+    )
+    raw_primary = str(manifest.get("primary_metro") or DEFAULT_PRIMARY_METRO)
+    raw_holdout = str(manifest.get("holdout_metro") or DEFAULT_HOLDOUT_METRO)
+    primary_city = raw_primary.split(",", 1)[0].strip() or DEFAULT_PRIMARY_METRO
+    holdout_city = raw_holdout.split(",", 1)[0].strip() or DEFAULT_HOLDOUT_METRO
+    primary_short = "Philly" if primary_city == "Philadelphia" else primary_city
+    return {
+        "test_a": f"{primary_short} 2019 (Test A)",
+        "test_b": f"{primary_short} 2020-21 COVID (Test B)",
+        "test_c": f"{holdout_city} 2019 Holdout (Test C)",
+    }
+
+
+def _score_binary_threshold(
+    y_true: np.ndarray,
+    y_prob: np.ndarray,
+    threshold: float,
+    base_rate: float,
+) -> dict[str, float]:
+    flagged = y_prob >= threshold
+    n_flag = int(flagged.sum())
+    n_pos = int(y_true.sum())
+    tp = int((flagged & (y_true == 1)).sum())
+    flagged_rate = n_flag / len(y_true) if len(y_true) > 0 else 0.0
+    precision = tp / n_flag if n_flag > 0 else 0.0
+    recall = tp / n_pos if n_pos > 0 else 0.0
+    f1 = (2.0 * precision * recall / (precision + recall)) if (precision + recall) > 0.0 else 0.0
+    lift = (precision / base_rate) if base_rate > 0.0 else 0.0
+    return {
+        "threshold": round(float(threshold), 4),
+        "flagged_rate": round(flagged_rate, 4),
+        "precision": round(precision, 4),
+        "recall": round(recall, 4),
+        "f1": round(f1, 4),
+        "lift": round(lift, 4),
+    }
+
+
+def _compute_threshold_operating_points(
+    *,
+    val_df: pl.DataFrame | None,
+    test_a_df: pl.DataFrame,
+) -> pl.DataFrame:
+    """Compute Top-10% triage, Val-tuned max-F1, and default 0.50 operating points on Test A."""
+    y_a = test_a_df["target_neg"].to_numpy().astype(np.int8)
+    n_a = len(y_a)
+    n_pos = int(y_a.sum())
+    base_rate = float(y_a.mean()) if n_a > 0 else 0.0
+    k10 = max(1, round(0.10 * n_a)) if n_a > 0 else 0
+
+    y_val = val_df["target_neg"].to_numpy().astype(np.int8) if val_df is not None else None
+    val_has_both_classes = y_val is not None and 0 < int(y_val.sum()) < len(y_val)
+
+    rows: list[dict[str, Any]] = []
+    for model_key in MODEL_ORDER:
+        col = f"prob_{model_key}"
+        if col not in test_a_df.columns:
+            continue
+        p_a = test_a_df[col].to_numpy().astype(np.float64)
+        model_label = MODEL_DISPLAY_NAMES.get(model_key, model_key)
+
+        # 1. Top-10% capacity triage (tie-invariant precision & lift)
+        top10_prec, top10_lift = compute_top_k_precision_lift(y_a, p_a, frac=0.10)
+        top10_thr = float(np.partition(p_a, n_a - k10)[n_a - k10]) if n_a > 0 else 0.5
+        top10_rec = (top10_prec * k10 / n_pos) if n_pos > 0 else 0.0
+        top10_f1 = (
+            (2.0 * top10_prec * top10_rec / (top10_prec + top10_rec))
+            if (top10_prec + top10_rec) > 0.0
+            else 0.0
+        )
+        rows.append(
+            {
+                "split": "test_a",
+                "model": model_key,
+                "model_label": model_label,
+                "operating_point": "top10_triage",
+                "threshold": round(top10_thr, 4),
+                "flagged_rate": round(k10 / n_a, 4) if n_a > 0 else 0.0,
+                "precision": round(top10_prec, 4),
+                "recall": round(top10_rec, 4),
+                "f1": round(top10_f1, 4),
+                "lift": round(top10_lift, 4),
+            }
+        )
+
+        # 2. Val-tuned max-F1 threshold frozen on Val, evaluated on Test A
+        if val_df is not None and col in val_df.columns:
+            if val_has_both_classes and y_val is not None:
+                p_val = val_df[col].to_numpy().astype(np.float64)
+                prec_v, rec_v, thr_v = precision_recall_curve(y_val, p_val)
+                denom = prec_v[:-1] + rec_v[:-1]
+                f1_v = np.divide(
+                    2.0 * prec_v[:-1] * rec_v[:-1],
+                    denom,
+                    out=np.zeros_like(denom, dtype=np.float64),
+                    where=denom > 0.0,
+                )
+                best_thr = float(thr_v[int(np.argmax(f1_v))]) if len(thr_v) > 0 else 0.5
+            else:
+                best_thr = 0.5
+            rows.append(
+                {
+                    "split": "test_a",
+                    "model": model_key,
+                    "model_label": model_label,
+                    "operating_point": "val_max_f1",
+                    **_score_binary_threshold(y_a, p_a, best_thr, base_rate),
+                }
+            )
+
+        # 3. Default 0.50 cutoff
+        rows.append(
+            {
+                "split": "test_a",
+                "model": model_key,
+                "model_label": model_label,
+                "operating_point": "default_050",
+                **_score_binary_threshold(y_a, p_a, 0.5, base_rate),
+            }
+        )
+
+    return pl.DataFrame(rows)
 
 
 def compute_ece(
@@ -94,7 +229,7 @@ def compute_top_k_precision_lift(
     n = len(y_t)
     if n == 0:
         return 0.0, 0.0
-    k = max(1, int(round(n * frac)))
+    k = max(1, round(n * frac))
     base_rate = float(y_t.mean())
 
     # Threshold at k-th largest value (order-invariant)
@@ -261,10 +396,10 @@ def run_paired_bootstrap(
                     "bootstrap_type": scheme_name,
                     "metric": m_name,
                     "n_draws": n_draws,
-                    "delta_point": round(float(observed[m_idx]), 6),
-                    "ci95_low": round(lo, 6),
-                    "ci95_high": round(hi, 6),
-                    "p_two_sided": round(p_zero, 5),
+                    "delta_point": _round_or_none(observed[m_idx], 6),
+                    "ci95_low": _round_or_none(lo, 6),
+                    "ci95_high": _round_or_none(hi, 6),
+                    "p_two_sided": _round_or_none(p_zero, 5),
                 }
             )
     return results
@@ -278,7 +413,6 @@ def evaluate_part2(
     seed: int = 42,
 ) -> dict[str, Path]:
     """Run reproducible --eval-only Part 2 metrics, calibration, and paired bootstraps."""
-    out_dir.mkdir(parents=True, exist_ok=True)
     manifest_path = pred_dir / "runtime_and_manifest.json"
     manifest = (
         json.loads(manifest_path.read_text(encoding="utf-8")) if manifest_path.exists() else {}
@@ -287,6 +421,7 @@ def evaluate_part2(
 
     metric_rows: list[dict[str, Any]] = []
     calib_frames: list[pl.DataFrame] = []
+    val_df: pl.DataFrame | None = None
     test_a_df: pl.DataFrame | None = None
 
     for split_name in ("val", "test_a"):
@@ -294,7 +429,9 @@ def evaluate_part2(
         if not pred_path.exists():
             continue
         df = pl.read_parquet(pred_path)
-        if split_name == "test_a":
+        if split_name == "val":
+            val_df = df
+        elif split_name == "test_a":
             test_a_df = df
 
         y_true = df["target_neg"].to_numpy().astype(np.int8)
@@ -327,8 +464,8 @@ def evaluate_part2(
                     "model_label": MODEL_DISPLAY_NAMES.get(model_key, model_key),
                     "n_rows": df.height,
                     "base_rate": round(base_rate, 5),
-                    "roc_auc": round(roc, 6),
-                    "pr_auc": round(pr, 6),
+                    "roc_auc": _round_or_none(roc, 6),
+                    "pr_auc": _round_or_none(pr, 6),
                     "brier": round(brier, 6),
                     "ece_10bin": round(ece, 6),
                     "top10_precision": round(top10_prec, 6),
@@ -361,6 +498,13 @@ def evaluate_part2(
                 )
             )
 
+    if not metric_rows:
+        raise FileNotFoundError(
+            f"No Part 2 prediction parquet files found in {pred_dir} "
+            "(expected val_predictions.parquet and/or test_a_predictions.parquet)."
+        )
+
+    out_dir.mkdir(parents=True, exist_ok=True)
     written: dict[str, Path] = {}
     metrics_path = out_dir / "model_metrics_part2.csv"
     pl.DataFrame(metric_rows).write_csv(metrics_path)
@@ -372,6 +516,10 @@ def evaluate_part2(
         written["calibration_curves.csv"] = cal_path
 
     if test_a_df is not None:
+        ops_df = _compute_threshold_operating_points(val_df=val_df, test_a_df=test_a_df)
+        ops_path = out_dir / "threshold_operating_points.csv"
+        ops_df.write_csv(ops_path)
+        written["threshold_operating_points.csv"] = ops_path
         print(
             f"Running {n_bootstraps:,} paired & business-clustered bootstraps on Test A...",
             flush=True,
@@ -417,8 +565,8 @@ def evaluate_part3(
     seed: int = 42,
 ) -> dict[str, Path]:
     """Run reproducible --eval-only Part 3 cross-year & cross-city stress-test suite."""
-    out_dir.mkdir(parents=True, exist_ok=True)
     eval_splits = ("test_a", "test_b", "test_c")
+    split_labels = _build_part3_split_labels(pred_dir)
 
     metric_rows: list[dict[str, Any]] = []
     slice_rows: list[dict[str, Any]] = []
@@ -435,7 +583,7 @@ def evaluate_part3(
         n_rows = df.height
         n_pos = int(y_true.sum())
         base_rate = float(y_true.mean()) if n_rows > 0 else 0.0
-        split_label = PART3_SPLIT_LABELS.get(split_name, split_name)
+        split_label = split_labels.get(split_name, split_name)
 
         # Reference M1 metrics for deltas
         m1_roc = float("nan")
@@ -459,7 +607,7 @@ def evaluate_part3(
             brier = float(brier_score_loss(y_true, y_prob))
             ece, cal_df = compute_ece(y_true, y_prob, n_bins=10)
             top10_prec, top10_lift = compute_top_k_precision_lift(y_true, y_prob, frac=0.10)
-            k10 = max(1, int(round(0.10 * n_rows)))
+            k10 = max(1, round(0.10 * n_rows))
             top10_rec = (top10_prec * k10 / n_pos) if n_pos > 0 else 0.0
 
             metric_rows.append(
@@ -470,14 +618,10 @@ def evaluate_part3(
                     "model_label": MODEL_DISPLAY_NAMES.get(model_key, model_key),
                     "n_rows": n_rows,
                     "base_rate": round(base_rate, 5),
-                    "roc_auc": round(roc, 6),
-                    "pr_auc": round(pr, 6),
-                    "delta_roc_vs_m1": round(roc - m1_roc, 6)
-                    if np.isfinite(roc) and np.isfinite(m1_roc)
-                    else None,
-                    "delta_pr_vs_m1": round(pr - m1_pr, 6)
-                    if np.isfinite(pr) and np.isfinite(m1_pr)
-                    else None,
+                    "roc_auc": _round_or_none(roc, 6),
+                    "pr_auc": _round_or_none(pr, 6),
+                    "delta_roc_vs_m1": _round_or_none(roc - m1_roc, 6),
+                    "delta_pr_vs_m1": _round_or_none(pr - m1_pr, 6),
                     "brier": round(brier, 6),
                     "ece_10bin": round(ece, 6),
                     "top10_precision": round(top10_prec, 6),
@@ -511,7 +655,7 @@ def evaluate_part3(
             if model_key in {"m0", "m1", "m2a", "m3", "m3_plus"}:
                 for frac in PART3_TRIAGE_FRACS:
                     prec, lift = compute_top_k_precision_lift(y_true, y_prob, frac=frac)
-                    k_val = max(1, int(round(frac * n_rows)))
+                    k_val = max(1, round(frac * n_rows))
                     rec = (prec * k_val / n_pos) if n_pos > 0 else 0.0
                     triage_rows.append(
                         {
@@ -564,8 +708,8 @@ def evaluate_part3(
                             "model": model_key,
                             "n_rows": ns,
                             "base_rate": round(brs, 5),
-                            "roc_auc": round(roc_s, 6) if np.isfinite(roc_s) else None,
-                            "pr_auc": round(pr_s, 6) if np.isfinite(pr_s) else None,
+                            "roc_auc": _round_or_none(roc_s, 6),
+                            "pr_auc": _round_or_none(pr_s, 6),
                             "brier": round(brier_s, 6),
                             "ece_10bin": round(ece_s, 6),
                             "top10_precision": round(p10_s, 5),
@@ -605,6 +749,14 @@ def evaluate_part3(
                         }
                     )
 
+    if not metric_rows:
+        raise FileNotFoundError(
+            f"No Part 3 prediction parquet files found in {pred_dir} "
+            "(expected test_a_predictions.parquet, test_b_predictions.parquet, "
+            "and/or test_c_predictions.parquet)."
+        )
+
+    out_dir.mkdir(parents=True, exist_ok=True)
     written: dict[str, Path] = {}
     outputs: list[tuple[str, pl.DataFrame]] = [
         ("generalization_metrics_part3.csv", pl.DataFrame(metric_rows)),

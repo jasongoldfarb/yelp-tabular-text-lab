@@ -7,6 +7,9 @@ from dataclasses import dataclass
 DEFAULT_PRIMARY_METRO = "Philadelphia"
 DEFAULT_HOLDOUT_METRO = "Tampa"
 
+DEFAULT_MAX_PRIOR_REVIEWS = 20
+DEFAULT_MAX_PRIOR_TIPS = 10
+
 NEGATIVE_STAR_THRESHOLD = 2.0
 
 RAW_YELP_FILES: dict[str, str] = {

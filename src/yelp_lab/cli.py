@@ -7,13 +7,12 @@ from collections.abc import Sequence
 from pathlib import Path
 
 from yelp_lab import __version__
-from yelp_lab.benchmark import run_benchmark
-from yelp_lab.build import build_metro_datasets
-from yelp_lab.carousels import build_part1_carousel
-from yelp_lab.constants import DEFAULT_HOLDOUT_METRO, DEFAULT_PRIMARY_METRO
-from yelp_lab.eda import run_part1_eda
-from yelp_lab.evaluation import evaluate_part2, evaluate_part3
-from yelp_lab.point_in_time import DEFAULT_MAX_PRIOR_REVIEWS, DEFAULT_MAX_PRIOR_TIPS
+from yelp_lab.constants import (
+    DEFAULT_HOLDOUT_METRO,
+    DEFAULT_MAX_PRIOR_REVIEWS,
+    DEFAULT_MAX_PRIOR_TIPS,
+    DEFAULT_PRIMARY_METRO,
+)
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -76,8 +75,22 @@ def build_parser() -> argparse.ArgumentParser:
     eda_cmd.add_argument("--raw-dir", type=Path, default=Path("data/raw"))
     eda_cmd.add_argument("--data-dir", type=Path, default=Path("data/local"))
     eda_cmd.add_argument("--out-dir", type=Path, default=Path("results/part1"))
-    eda_cmd.add_argument("--metro", default=DEFAULT_PRIMARY_METRO)
-    eda_cmd.add_argument("--holdout-metro", default=DEFAULT_HOLDOUT_METRO)
+    eda_cmd.add_argument(
+        "--metro",
+        default=None,
+        help=(
+            "Primary metro (defaults to manifest.json in --data-dir, "
+            f"falling back to {DEFAULT_PRIMARY_METRO})."
+        ),
+    )
+    eda_cmd.add_argument(
+        "--holdout-metro",
+        default=None,
+        help=(
+            "Holdout metro (defaults to manifest.json in --data-dir, "
+            f"falling back to {DEFAULT_HOLDOUT_METRO})."
+        ),
+    )
 
     bench_cmd = subparsers.add_parser(
         "benchmark",
@@ -86,8 +99,22 @@ def build_parser() -> argparse.ArgumentParser:
     bench_cmd.add_argument("--data-dir", type=Path, default=Path("data/local"))
     bench_cmd.add_argument("--out-dir", type=Path, default=Path("data/local/predictions"))
     bench_cmd.add_argument("--results-dir", type=Path, default=Path("results/part2"))
-    bench_cmd.add_argument("--metro", default=DEFAULT_PRIMARY_METRO)
-    bench_cmd.add_argument("--holdout-metro", default=DEFAULT_HOLDOUT_METRO)
+    bench_cmd.add_argument(
+        "--metro",
+        default=None,
+        help=(
+            "Primary metro (defaults to manifest.json in --data-dir, "
+            f"falling back to {DEFAULT_PRIMARY_METRO})."
+        ),
+    )
+    bench_cmd.add_argument(
+        "--holdout-metro",
+        default=None,
+        help=(
+            "Holdout metro (defaults to manifest.json in --data-dir, "
+            f"falling back to {DEFAULT_HOLDOUT_METRO})."
+        ),
+    )
     bench_cmd.add_argument("--with-embeddings", action="store_true")
 
     eval_cmd = subparsers.add_parser(
@@ -97,7 +124,14 @@ def build_parser() -> argparse.ArgumentParser:
     eval_cmd.add_argument("--part", type=int, choices=[2, 3], default=2)
     eval_cmd.add_argument("--pred-dir", type=Path, default=Path("data/local/predictions"))
     eval_cmd.add_argument("--out-dir", type=Path, default=None)
-    eval_cmd.add_argument("--eval-only", action="store_true")
+    eval_cmd.add_argument(
+        "--eval-only",
+        action="store_true",
+        help=(
+            "Explicitly confirm evaluation-only execution from saved prediction parquets "
+            "(no model retraining)."
+        ),
+    )
     eval_cmd.add_argument("--n-bootstraps", type=int, default=5000)
 
     carousels_cmd = subparsers.add_parser(
@@ -118,6 +152,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     args = parser.parse_args(argv)
 
     if args.command == "build":
+        from yelp_lab.build import build_metro_datasets
+
         manifest = build_metro_datasets(
             raw_dir=args.raw_dir,
             out_dir=args.out_dir,
@@ -142,6 +178,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         return 0
 
     if args.command == "eda":
+        from yelp_lab.eda import run_part1_eda
+
         written = run_part1_eda(
             raw_dir=args.raw_dir,
             data_dir=args.data_dir,
@@ -155,6 +193,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         return 0
 
     if args.command == "benchmark":
+        from yelp_lab.benchmark import run_benchmark
+
         manifest = run_benchmark(
             data_dir=args.data_dir,
             out_dir=args.out_dir,
@@ -173,6 +213,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         return 0
 
     if args.command == "evaluate":
+        from yelp_lab.evaluation import evaluate_part2, evaluate_part3
+
         out_dir = args.out_dir if args.out_dir is not None else Path(f"results/part{args.part}")
         if args.part == 2:
             written = evaluate_part2(
@@ -192,6 +234,12 @@ def main(argv: Sequence[str] | None = None) -> int:
         return 0
 
     if args.command == "carousels":
+        from yelp_lab.carousels import (
+            build_part1_carousel,
+            build_part2_carousel,
+            build_part3_carousel,
+        )
+
         if args.part == 1:
             pdf_path = build_part1_carousel(
                 results_dir=args.results_dir,
@@ -201,8 +249,6 @@ def main(argv: Sequence[str] | None = None) -> int:
             print(f"Carousel written to {pdf_path}")
             return 0
         if args.part == 2:
-            from yelp_lab.carousels import build_part2_carousel
-
             pdf_path = build_part2_carousel(
                 results_dir=args.results_dir,
                 out_pdf=args.out_dir / "part2_text_ladder_carousel.pdf",
@@ -211,8 +257,6 @@ def main(argv: Sequence[str] | None = None) -> int:
             print(f"Carousel written to {pdf_path}")
             return 0
         if args.part == 3:
-            from yelp_lab.carousels import build_part3_carousel
-
             pdf_path = build_part3_carousel(
                 results_dir=args.results_dir,
                 out_pdf=args.out_dir / "part3_generalization_carousel.pdf",
@@ -220,13 +264,9 @@ def main(argv: Sequence[str] | None = None) -> int:
             )
             print(f"Carousel written to {pdf_path}")
             return 0
-        raise NotImplementedError(
-            f"Part {args.part} carousel will be implemented in Part {args.part}."
-        )
+        raise ValueError(f"Unsupported carousel part: {args.part!r}")
 
-    raise NotImplementedError(
-        f"Subcommand '{args.command}' is scaffolded and will be implemented in Parts 2-3."
-    )
+    raise ValueError(f"Unsupported command: {args.command!r}")
 
 
 if __name__ == "__main__":

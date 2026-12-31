@@ -7,7 +7,12 @@ import json
 import subprocess
 from pathlib import Path
 
+import numpy as np
+from sklearn.feature_extraction.text import TfidfVectorizer
+from sklearn.linear_model import LogisticRegression
+
 from yelp_lab.constants import FORBIDDEN_AGGREGATE_COLUMNS, RAW_YELP_FILES
+from yelp_lab.text_features import PUBLIC_TERM_BLOCKLIST, TfidfOOFStacker
 
 MAX_LINKEDIN_POST_CHARS = 3000
 
@@ -79,12 +84,6 @@ def test_linkedin_post_drafts_respect_length_and_style_rules(repo_root: Path) ->
 
 
 def test_top_text_signals_excludes_blocklisted_terms() -> None:
-    import numpy as np
-    from sklearn.feature_extraction.text import TfidfVectorizer
-    from sklearn.linear_model import LogisticRegression
-
-    from yelp_lab.text_features import PUBLIC_TERM_BLOCKLIST, TfidfOOFStacker
-
     assert len(PUBLIC_TERM_BLOCKLIST) == 0, "Keep real business/slang terms out of tracked code"
 
     stacker = TfidfOOFStacker()
@@ -103,14 +102,20 @@ def test_top_text_signals_excludes_blocklisted_terms() -> None:
     assert len(terms) > 0
 
 
-def test_committed_notebooks_have_cleared_outputs(repo_root: Path) -> None:
+def test_committed_notebooks_have_cleared_outputs_and_clean_metadata(repo_root: Path) -> None:
     notebooks_dir = repo_root / "notebooks"
     if not notebooks_dir.exists():
         return
     for nb_path in sorted(notebooks_dir.glob("*.ipynb")):
         notebook = json.loads(nb_path.read_text(encoding="utf-8"))
         for idx, cell in enumerate(notebook.get("cells", [])):
+            assert "execution" not in cell.get("metadata", {}), (
+                f"{nb_path.name} cell {idx} has stale metadata.execution timestamps"
+            )
             if cell.get("cell_type") == "code":
                 assert not cell.get("outputs"), (
                     f"{nb_path.name} cell {idx} has non-empty executed outputs"
+                )
+                assert cell.get("execution_count") is None, (
+                    f"{nb_path.name} cell {idx} has non-null execution_count"
                 )

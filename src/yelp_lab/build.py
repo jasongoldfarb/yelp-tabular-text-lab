@@ -125,15 +125,50 @@ def parse_metro_spec(metro: str, role: str) -> MetroSpec:
     if role not in {"primary", "holdout"}:
         raise ValueError(f"role must be 'primary' or 'holdout', got {role!r}")
 
-    parts = [p.strip() for p in metro.split(",") if p.strip()]
-    if not parts:
+    raw_parts = [p.strip() for p in metro.split(",")]
+    if len(raw_parts) > 2:
+        raise ValueError(f"Expected 'City' or 'City, ST', got {metro!r}.")
+    if not raw_parts[0]:
         raise ValueError("Metro name cannot be empty.")
+    if len(raw_parts) == 2 and not raw_parts[1]:
+        raise ValueError(f"State code cannot be empty in {metro!r}.")
 
-    city = parts[0]
-    state = parts[1].upper() if len(parts) > 1 else None
+    city = raw_parts[0]
+    state = raw_parts[1].upper() if len(raw_parts) > 1 else None
     raw_slug = f"{city}_{state}" if state else city
     slug = re.sub(r"[^a-z0-9]+", "_", raw_slug.lower()).strip("_")
+    if not slug:
+        raise ValueError(f"Metro name {metro!r} produces an empty slug.")
     return MetroSpec(city=city, state=state, slug=slug, role=role)
+
+
+def resolve_metro_specs(
+    data_dir: Path,
+    primary_metro: str | None = None,
+    holdout_metro: str | None = None,
+) -> tuple[MetroSpec, MetroSpec]:
+    """Resolve primary and holdout metro specs, auto-reading ``manifest.json`` when omitted."""
+    manifest_metros: dict[str, Any] = {}
+    manifest_path = data_dir / "manifest.json"
+    if (primary_metro is None or holdout_metro is None) and manifest_path.exists():
+        manifest_data = json.loads(manifest_path.read_text(encoding="utf-8"))
+        manifest_metros = manifest_data.get("metros", {})
+
+    def _spec_for(explicit: str | None, role: str, default_name: str) -> MetroSpec:
+        if explicit is not None:
+            return parse_metro_spec(explicit, role=role)
+        info = manifest_metros.get(role)
+        if isinstance(info, dict) and info.get("city"):
+            city = str(info["city"])
+            state = info.get("state")
+            metro_str = f"{city}, {state}" if state else city
+            return parse_metro_spec(metro_str, role=role)
+        return parse_metro_spec(default_name, role=role)
+
+    return (
+        _spec_for(primary_metro, "primary", DEFAULT_PRIMARY_METRO),
+        _spec_for(holdout_metro, "holdout", DEFAULT_HOLDOUT_METRO),
+    )
 
 
 def _clean_yelp_scalar(val: Any) -> str | None:
@@ -264,7 +299,7 @@ def _parse_hhmm(token: str) -> int | None:
         minutes = int(parts[1])
     except ValueError:
         return None
-    if not (0 <= hours <= 24 and 0 <= minutes < 60):
+    if not (0 <= hours <= 24 and 0 <= minutes < 60) or (hours == 24 and minutes > 0):
         return None
     return hours * 60 + minutes
 
@@ -358,8 +393,8 @@ def extract_metro_businesses(business_path: Path, metro: MetroSpec) -> pl.DataFr
 
     rows: list[dict[str, Any]] = []
     with business_path.open("r", encoding="utf-8") as handle:
-        for line in handle:
-            line = line.strip()
+        for raw_line in handle:
+            line = raw_line.strip()
             if not line:
                 continue
             rec = json.loads(line)
@@ -395,7 +430,7 @@ def extract_metro_businesses(business_path: Path, metro: MetroSpec) -> pl.DataFr
             pl.lit(0, dtype=pl.Int32).alias("postal_same_primary_cat_density"),
         )
 
-    df = df.with_columns(
+    return df.with_columns(
         pl.when(pl.col("postal_code") != "")
         .then(pl.len().over("postal_code"))
         .otherwise(0)
@@ -407,7 +442,6 @@ def extract_metro_businesses(business_path: Path, metro: MetroSpec) -> pl.DataFr
         .cast(pl.Int32)
         .alias("postal_same_primary_cat_density"),
     ).sort("business_id")
-    return df
 
 
 def _validate_raw_files(raw_dir: Path) -> dict[str, Path]:

@@ -11,26 +11,25 @@ Tiers:
 from __future__ import annotations
 
 import os
+import tempfile
 import time
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
-# Ensure skrub and matplotlib use writable cache dirs in sandboxed/CI environments.
-os.environ.setdefault("SKB_DATA_DIRECTORY", "/tmp/skrub_data")
-os.environ.setdefault("MPLCONFIGDIR", "/tmp/mplcache")
+import numpy as np
+import pandas as pd
+import polars as pl
+from scipy.sparse import csr_matrix
+from scipy.special import logit
+from sklearn.feature_extraction.text import TfidfVectorizer
+from sklearn.linear_model import LogisticRegression
+from sklearn.model_selection import GroupKFold
+from sklearn.preprocessing import normalize
 
-import numpy as np  # noqa: E402
-import pandas as pd  # noqa: E402
-import polars as pl  # noqa: E402
-from scipy.sparse import csr_matrix  # noqa: E402
-from scipy.special import logit  # noqa: E402
-from sklearn.feature_extraction.text import TfidfVectorizer  # noqa: E402
-from sklearn.linear_model import LogisticRegression  # noqa: E402
-from sklearn.model_selection import GroupKFold  # noqa: E402
-from sklearn.preprocessing import normalize  # noqa: E402
-from skrub import StringEncoder  # noqa: E402
+if TYPE_CHECKING:
+    from skrub import StringEncoder
 
 DEFAULT_MINILM_MODEL = "sentence-transformers/all-MiniLM-L6-v2"
 _PROB_EPS = 1e-6
@@ -187,6 +186,7 @@ class TfidfOOFStacker:
     vectorizer_: TfidfVectorizer | None = None
     model_: LogisticRegression | None = None
     base_rate_: float = 0.2
+    _empty_corpus_: bool = False
 
     def fit_transform_oof(
         self,
@@ -200,7 +200,8 @@ class TfidfOOFStacker:
         """Fit TF-IDF on unique Train prior docs, pool via CSR, and return OOF predictions."""
         t0 = time.perf_counter()
         n_rows = prior_windows.height
-        self.base_rate_ = float(np.mean(y))
+        self.base_rate_ = float(np.mean(y)) if len(y) > 0 else 0.2
+        self._empty_corpus_ = False
 
         _, unique_texts, doc_map = _collect_unique_doc_table(
             prior_windows=prior_windows,
@@ -208,6 +209,16 @@ class TfidfOOFStacker:
             tips=tips,
             include_tips=True,
         )
+        if not unique_texts:
+            self.vectorizer_ = None
+            self.model_ = None
+            self._empty_corpus_ = True
+            nan_arr = np.full(n_rows, np.nan, dtype=np.float32)
+            print(
+                "  [M2a] No prior texts in Train split; returning all-NaN OOF features.", flush=True
+            )
+            return {"tfidf_oof_prob": nan_arr.copy(), "tfidf_oof_logit": nan_arr.copy()}
+
         eff_min_df = self.min_df if len(unique_texts) >= 500 else 1
         print(f"  [M2a] Fitting TF-IDF on {len(unique_texts):,} unique Train docs...", flush=True)
 
@@ -219,7 +230,20 @@ class TfidfOOFStacker:
             stop_words="english",
             dtype=np.float32,
         )
-        x_unique = self.vectorizer_.fit_transform(unique_texts)
+        try:
+            x_unique = self.vectorizer_.fit_transform(unique_texts)
+        except ValueError as exc:
+            if "empty vocabulary" not in str(exc).lower():
+                raise
+            self.vectorizer_ = None
+            self.model_ = None
+            self._empty_corpus_ = True
+            nan_arr = np.full(n_rows, np.nan, dtype=np.float32)
+            print(
+                "  [M2a] Empty TF-IDF vocabulary in Train split; returning all-NaN OOF features.",
+                flush=True,
+            )
+            return {"tfidf_oof_prob": nan_arr.copy(), "tfidf_oof_logit": nan_arr.copy()}
         m_pool = _build_pooling_matrix(
             prior_windows=prior_windows,
             doc_key_to_idx=doc_map,
@@ -235,9 +259,8 @@ class TfidfOOFStacker:
         oof_prob = np.full(n_rows, np.nan, dtype=np.float32)
         has_text = prior_windows["has_prior_text"].to_numpy().astype(bool)
 
-        for fold_idx, (tr_idx, va_idx) in enumerate(
-            _make_group_splits(business_ids, self.n_splits), start=1
-        ):
+        splits = _make_group_splits(business_ids, self.n_splits)
+        for fold_idx, (tr_idx, va_idx) in enumerate(splits, start=1):
             tr_mask = tr_idx[has_text[tr_idx]]
             if len(tr_mask) == 0 or len(np.unique(y[tr_mask])) < 2:
                 oof_prob[va_idx] = self.base_rate_
@@ -250,7 +273,7 @@ class TfidfOOFStacker:
             )
             clf.fit(x_tfidf[tr_mask], y[tr_mask])
             oof_prob[va_idx] = clf.predict_proba(x_tfidf[va_idx])[:, 1].astype(np.float32)
-            print(f"  [M2a] Completed OOF fold {fold_idx}/{self.n_splits}", flush=True)
+            print(f"  [M2a] Completed OOF fold {fold_idx}/{len(splits)}", flush=True)
 
         oof_prob[~has_text] = np.nan
         oof_logit = np.where(
@@ -280,6 +303,10 @@ class TfidfOOFStacker:
         tips: pl.DataFrame | None,
     ) -> dict[str, np.ndarray]:
         """Score Val/Test/Holdout windows via encode-once TF-IDF + sparse CSR pooling."""
+        n_rows = prior_windows.height
+        if self._empty_corpus_:
+            nan_arr = np.full(n_rows, np.nan, dtype=np.float32)
+            return {"tfidf_oof_prob": nan_arr.copy(), "tfidf_oof_logit": nan_arr.copy()}
         if self.vectorizer_ is None or self.model_ is None:
             raise RuntimeError("TfidfOOFStacker must be fit before transform().")
         _, unique_texts, doc_map = _collect_unique_doc_table(
@@ -288,7 +315,6 @@ class TfidfOOFStacker:
             tips=tips,
             include_tips=True,
         )
-        n_rows = prior_windows.height
         has_text = prior_windows["has_prior_text"].to_numpy().astype(bool)
         if not unique_texts:
             nan_arr = np.full(n_rows, np.nan, dtype=np.float32)
@@ -315,6 +341,15 @@ class TfidfOOFStacker:
         exclude_terms: Sequence[str] | None = None,
     ) -> pl.DataFrame:
         """Return top negative-driving and positive-driving TF-IDF n-grams (aggregate only)."""
+        if self._empty_corpus_:
+            return pl.DataFrame(
+                schema={
+                    "direction": pl.String,
+                    "rank": pl.Int64,
+                    "term": pl.String,
+                    "coef": pl.Float64,
+                }
+            )
         if self.vectorizer_ is None or self.model_ is None:
             raise RuntimeError("TfidfOOFStacker must be fit before extract_top_terms().")
         blocked = set(PUBLIC_TERM_BLOCKLIST)
@@ -363,6 +398,7 @@ class SkrubSVDEncoder:
 
     encoder_: StringEncoder | None = None
     col_names_: tuple[str, ...] = ()
+    _empty_corpus_: bool = False
 
     def fit_transform(
         self,
@@ -372,12 +408,25 @@ class SkrubSVDEncoder:
         tips: pl.DataFrame | None,
     ) -> dict[str, np.ndarray]:
         t0 = time.perf_counter()
+        n_rows = prior_windows.height
+        self._empty_corpus_ = False
         _, unique_texts, doc_map = _collect_unique_doc_table(
             prior_windows=prior_windows,
             reviews=reviews,
             tips=tips,
             include_tips=True,
         )
+        if not unique_texts:
+            self.encoder_ = None
+            self._empty_corpus_ = True
+            self.col_names_ = tuple(f"tfidf_svd_{i:02d}" for i in range(self.n_components))
+            zeros = np.zeros((n_rows, len(self.col_names_)), dtype=np.float32)
+            print("  [M2b] No prior texts in Train split; returning zero SVD features.", flush=True)
+            return {name: zeros[:, i] for i, name in enumerate(self.col_names_)}
+
+        os.environ.setdefault("SKB_DATA_DIRECTORY", str(Path(tempfile.gettempdir()) / "skrub_data"))
+        from skrub import StringEncoder
+
         eff_components = min(self.n_components, max(2, len(unique_texts) - 1))
         print(
             f"  [M2b] Fitting skrub.StringEncoder ({eff_components}d) on "
@@ -393,7 +442,20 @@ class SkrubSVDEncoder:
             random_state=self.random_state,
         )
         series = pd.Series(unique_texts, name="prior_text", dtype="object")
-        svd_unique = np.asarray(self.encoder_.fit_transform(series), dtype=np.float32)
+        try:
+            svd_unique = np.asarray(self.encoder_.fit_transform(series), dtype=np.float32)
+        except ValueError as exc:
+            if "empty vocabulary" not in str(exc).lower():
+                raise
+            self.encoder_ = None
+            self._empty_corpus_ = True
+            self.col_names_ = tuple(f"tfidf_svd_{i:02d}" for i in range(self.n_components))
+            zeros = np.zeros((n_rows, len(self.col_names_)), dtype=np.float32)
+            print(
+                "  [M2b] Empty TF-IDF vocabulary in Train split; returning zero SVD features.",
+                flush=True,
+            )
+            return {name: zeros[:, i] for i, name in enumerate(self.col_names_)}
         m_pool = _build_pooling_matrix(
             prior_windows=prior_windows,
             doc_key_to_idx=doc_map,
@@ -414,6 +476,10 @@ class SkrubSVDEncoder:
         reviews: pl.DataFrame,
         tips: pl.DataFrame | None,
     ) -> dict[str, np.ndarray]:
+        n_rows = prior_windows.height
+        if self._empty_corpus_:
+            zeros = np.zeros((n_rows, len(self.col_names_)), dtype=np.float32)
+            return {name: zeros[:, i] for i, name in enumerate(self.col_names_)}
         if self.encoder_ is None:
             raise RuntimeError("SkrubSVDEncoder must be fit before transform().")
         _, unique_texts, doc_map = _collect_unique_doc_table(
@@ -422,7 +488,6 @@ class SkrubSVDEncoder:
             tips=tips,
             include_tips=True,
         )
-        n_rows = prior_windows.height
         if not unique_texts:
             zeros = np.zeros((n_rows, len(self.col_names_)), dtype=np.float32)
             return {name: zeros[:, i] for i, name in enumerate(self.col_names_)}
@@ -451,6 +516,10 @@ def _default_minilm_encoder(
     chunk_size: int = 50_000,
 ) -> np.ndarray:
     """Encode texts locally with sentence-transformers on MPS (Apple Silicon), CUDA, or CPU."""
+    total = len(texts)
+    if total == 0:
+        return np.zeros((0, 384), dtype=np.float16)
+
     import torch
     from sentence_transformers import SentenceTransformer
 
@@ -462,14 +531,10 @@ def _default_minilm_encoder(
         device = "cpu"
 
     print(
-        f"  [MiniLM] Loading {model_name} on device={device} ({len(texts):,} unique reviews)",
+        f"  [MiniLM] Loading {model_name} on device={device} ({total:,} unique reviews)",
         flush=True,
     )
     model = SentenceTransformer(model_name, device=device)
-
-    total = len(texts)
-    if total == 0:
-        return np.zeros((0, 384), dtype=np.float16)
 
     parts: list[np.ndarray] = []
     t0 = time.perf_counter()
@@ -492,6 +557,21 @@ def _default_minilm_encoder(
     return np.vstack(parts)
 
 
+def _empty_embedding_result(
+    encoder_fn: Callable[[Sequence[str]], np.ndarray] | None,
+) -> tuple[np.ndarray, np.ndarray]:
+    """Return empty ``(review_ids, embeddings)`` arrays without failing on strict encoders."""
+    empty_ids = np.array([], dtype=str)
+    if encoder_fn is not None:
+        try:
+            emb = np.asarray(encoder_fn([]), dtype=np.float16)
+            if emb.ndim == 2 and emb.shape[0] == 0:
+                return empty_ids, emb
+        except Exception:
+            pass
+    return empty_ids, np.zeros((0, 384), dtype=np.float16)
+
+
 def build_or_load_review_embedding_cache(
     *,
     reviews: pl.DataFrame,
@@ -503,26 +583,38 @@ def build_or_load_review_embedding_cache(
 ) -> tuple[np.ndarray, np.ndarray]:
     """Encode unique referenced reviews once and cache float16 embeddings in ``cache_path``."""
     unique_ids = sorted(set(referenced_review_ids))
-    if cache_path.exists():
-        loaded = np.load(cache_path, allow_pickle=False)
-        cached_ids = loaded["review_ids"]
-        cached_emb = loaded["embeddings"]
-        if len(cached_ids) >= len(unique_ids) and set(unique_ids).issubset(
-            set(cached_ids.tolist())
-        ):
-            print(
-                f"  [MiniLM] Loaded cached embeddings from {cache_path} ({len(cached_ids):,})",
-                flush=True,
-            )
-            return cached_ids, cached_emb
+    if not unique_ids:
+        return _empty_embedding_result(encoder_fn)
 
-    id_frame = pl.DataFrame({"review_id": unique_ids})
+    if cache_path.exists():
+        with np.load(cache_path, allow_pickle=False) as loaded:
+            cached_model = (
+                str(loaded["model_name"].item())
+                if "model_name" in loaded.files
+                else DEFAULT_MINILM_MODEL
+            )
+            if cached_model == model_name:
+                cached_ids = loaded["review_ids"]
+                cached_emb = loaded["embeddings"]
+                if len(cached_ids) >= len(unique_ids) and set(unique_ids).issubset(
+                    set(cached_ids.tolist())
+                ):
+                    print(
+                        f"  [MiniLM] Loaded cached embeddings from {cache_path} "
+                        f"({len(cached_ids):,})",
+                        flush=True,
+                    )
+                    return cached_ids, cached_emb
+
+    id_frame = pl.DataFrame({"review_id": unique_ids}, schema={"review_id": pl.String})
     subset = (
         reviews.select(["review_id", "text"])
         .join(id_frame, on="review_id", how="semi")
         .unique(subset=["review_id"], keep="first")
         .sort("review_id")
     )
+    if subset.is_empty():
+        return _empty_embedding_result(encoder_fn)
     ordered_ids = subset["review_id"].to_numpy()
     texts = [(t or "").strip() for t in subset["text"].to_list()]
 
@@ -532,7 +624,12 @@ def build_or_load_review_embedding_cache(
         emb = _default_minilm_encoder(texts, model_name=model_name, batch_size=batch_size)
 
     cache_path.parent.mkdir(parents=True, exist_ok=True)
-    np.savez(cache_path, review_ids=ordered_ids.astype(str), embeddings=emb)
+    np.savez(
+        cache_path,
+        review_ids=ordered_ids.astype(str),
+        embeddings=emb,
+        model_name=np.array(model_name),
+    )
     return ordered_ids.astype(str), emb
 
 
@@ -574,6 +671,7 @@ class EmbeddingOOFStacker:
 
     model_: LogisticRegression | None = None
     base_rate_: float = 0.2
+    _empty_corpus_: bool = False
 
     def fit_transform_oof(
         self,
@@ -584,12 +682,22 @@ class EmbeddingOOFStacker:
         business_ids: np.ndarray,
     ) -> dict[str, np.ndarray]:
         n_rows = len(y)
-        self.base_rate_ = float(np.mean(y))
+        self.base_rate_ = float(np.mean(y)) if n_rows > 0 else 0.2
+        self._empty_corpus_ = False
+        if not np.any(has_embed):
+            self.model_ = None
+            self._empty_corpus_ = True
+            nan_arr = np.full(n_rows, np.nan, dtype=np.float32)
+            print(
+                "  [M3] No prior embeddings in Train split; returning all-NaN OOF features.",
+                flush=True,
+            )
+            return {"minilm_oof_prob": nan_arr.copy(), "minilm_oof_logit": nan_arr.copy()}
+
         oof_prob = np.full(n_rows, np.nan, dtype=np.float32)
 
-        for fold_idx, (tr_idx, va_idx) in enumerate(
-            _make_group_splits(business_ids, self.n_splits), start=1
-        ):
+        splits = _make_group_splits(business_ids, self.n_splits)
+        for fold_idx, (tr_idx, va_idx) in enumerate(splits, start=1):
             tr_mask = tr_idx[has_embed[tr_idx]]
             if len(tr_mask) == 0 or len(np.unique(y[tr_mask])) < 2:
                 oof_prob[va_idx] = self.base_rate_
@@ -602,7 +710,7 @@ class EmbeddingOOFStacker:
             )
             clf.fit(pooled_embeddings[tr_mask], y[tr_mask])
             oof_prob[va_idx] = clf.predict_proba(pooled_embeddings[va_idx])[:, 1].astype(np.float32)
-            print(f"  [M3] Completed OOF fold {fold_idx}/{self.n_splits}", flush=True)
+            print(f"  [M3] Completed OOF fold {fold_idx}/{len(splits)}", flush=True)
 
         oof_prob[~has_embed] = np.nan
         oof_logit = np.where(
@@ -629,6 +737,10 @@ class EmbeddingOOFStacker:
         pooled_embeddings: np.ndarray,
         has_embed: np.ndarray,
     ) -> dict[str, np.ndarray]:
+        n_rows = len(has_embed)
+        if self._empty_corpus_ or not np.any(has_embed):
+            nan_arr = np.full(n_rows, np.nan, dtype=np.float32)
+            return {"minilm_oof_prob": nan_arr.copy(), "minilm_oof_logit": nan_arr.copy()}
         if self.model_ is None:
             raise RuntimeError("EmbeddingOOFStacker must be fit before transform().")
         probs = self.model_.predict_proba(pooled_embeddings)[:, 1].astype(np.float32)

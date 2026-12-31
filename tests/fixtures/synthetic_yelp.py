@@ -35,9 +35,15 @@ def build_synthetic_yelp_tables() -> dict[str, list[dict[str, Any]]]:
             "attributes": {
                 "RestaurantsPriceRange2": "2",
                 "OutdoorSeating": "True",
+                "RestaurantsTakeOut": "True",
+                "RestaurantsDelivery": "False",
+                "RestaurantsReservations": "True",
+                "BusinessAcceptsCreditCards": "True",
+                "ByAppointmentOnly": "False",
                 "Alcohol": "u'full_bar'",
                 "WiFi": "u'free'",
                 "Ambience": "{'romantic': False, 'intimate': False, 'casual': True}",
+                "BusinessParking": "{'garage': False, 'street': True}",
             },
             "categories": "Restaurants, Sandwiches, Breakfast & Brunch",
             "hours": {
@@ -65,9 +71,15 @@ def build_synthetic_yelp_tables() -> dict[str, list[dict[str, Any]]]:
             "attributes": {
                 "RestaurantsPriceRange2": "1",
                 "OutdoorSeating": "False",
+                "RestaurantsTakeOut": "True",
+                "RestaurantsDelivery": "True",
+                "RestaurantsReservations": "False",
+                "BusinessAcceptsCreditCards": "True",
+                "ByAppointmentOnly": "False",
                 "Alcohol": "'none'",
                 "WiFi": "None",
                 "GoodForKids": "True",
+                "BusinessParking": "{'garage': False, 'street': False}",
             },
             "categories": "Restaurants, Burgers, American (Traditional)",
             "hours": {
@@ -393,7 +405,7 @@ def build_synthetic_yelp_tables() -> dict[str, list[dict[str, Any]]]:
             "syn_usr_006",
             "syn_biz_phl_002",
             3.0,
-            "2016-09-10 14:00:00",
+            "2016-05-15 14:00:00",
             "Average diner meal; nothing special but staff tried hard.",
         ),
         _make_review(

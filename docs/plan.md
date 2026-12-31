@@ -55,7 +55,7 @@ For the rationale behind each modeling tier and trade-off, see [`docs/methods_an
 
 ## 4. Automated CI Verification Contracts
 
-GitHub Actions (`.github/workflows/ci.yml`) runs `ruff`, format checks, and `37` synthetic-fixture tests on Python `3.10` and `3.12` with no raw Yelp data:
+GitHub Actions (`.github/workflows/ci.yml`) runs `ruff`, format checks, and the synthetic-fixture test suite on Python `3.10` and `3.12` with no raw Yelp data:
 
 - **`tests/test_build.py`:** Metro spec parsing, nested Yelp attributes/hours edge cases, snapshot exclusion, cross-metro schema parity, SHA-256 determinism, and CLI smoke tests.
 - **`tests/test_point_in_time.py`:** Bitwise future-perturbation invariance (`t_future >= t_anchor`), exact-timestamp tie strict inequality, rolling 90-day boundaries, and two-sided cold-start/window truncation.

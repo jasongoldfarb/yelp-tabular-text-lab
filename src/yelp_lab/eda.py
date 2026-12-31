@@ -13,12 +13,8 @@ from typing import Any
 
 import polars as pl
 
-from yelp_lab.build import parse_metro_spec
-from yelp_lab.constants import (
-    DEFAULT_HOLDOUT_METRO,
-    DEFAULT_PRIMARY_METRO,
-    RAW_YELP_FILES,
-)
+from yelp_lab.build import parse_metro_spec, resolve_metro_specs
+from yelp_lab.constants import RAW_YELP_FILES
 
 
 def profile_raw_yelp_tables(raw_dir: Path) -> pl.DataFrame:
@@ -33,8 +29,8 @@ def profile_raw_yelp_tables(raw_dir: Path) -> pl.DataFrame:
     biz_null_hours = 0
     biz_null_cats = 0
     with biz_path.open("r", encoding="utf-8") as handle:
-        for line in handle:
-            line = line.strip()
+        for raw_line in handle:
+            line = raw_line.strip()
             if not line:
                 continue
             rec = json.loads(line)
@@ -531,8 +527,8 @@ def compute_snapshot_vs_pit_divergence(
     snap_rows: list[tuple[str, float, int]] = []
     biz_path = raw_dir / RAW_YELP_FILES["business"]
     with biz_path.open("r", encoding="utf-8") as handle:
-        for line in handle:
-            line = line.strip()
+        for raw_line in handle:
+            line = raw_line.strip()
             if not line:
                 continue
             rec = json.loads(line)
@@ -606,13 +602,15 @@ def run_part1_eda(
     raw_dir: Path,
     data_dir: Path,
     out_dir: Path,
-    primary_metro: str = DEFAULT_PRIMARY_METRO,
-    holdout_metro: str = DEFAULT_HOLDOUT_METRO,
+    primary_metro: str | None = None,
+    holdout_metro: str | None = None,
 ) -> dict[str, Path]:
     """Generate all Part 1 frozen aggregate-only CSVs into ``out_dir``."""
     out_dir.mkdir(parents=True, exist_ok=True)
-    primary_spec = parse_metro_spec(primary_metro, role="primary")
-    holdout_spec = parse_metro_spec(holdout_metro, role="holdout")
+    primary_spec, holdout_spec = resolve_metro_specs(data_dir, primary_metro, holdout_metro)
+    primary_metro_spec_str = (
+        f"{primary_spec.city}, {primary_spec.state}" if primary_spec.state else primary_spec.city
+    )
 
     phl_dir = data_dir / primary_spec.slug
     tpa_dir = data_dir / holdout_spec.slug
@@ -648,7 +646,7 @@ def run_part1_eda(
             phl_joined, tpa_joined, primary_label, holdout_label
         ),
         "snapshot_vs_pit_divergence.csv": compute_snapshot_vs_pit_divergence(
-            raw_dir, primary_metro, phl_mod
+            raw_dir, primary_metro_spec_str, phl_mod
         ),
     }
 
